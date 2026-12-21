@@ -1,4 +1,10 @@
-import type { EquipmentType, MuscleGroup, SessionType } from "@/types/database";
+import type {
+  CardioIntensity,
+  CardioModality,
+  EquipmentType,
+  MuscleGroup,
+  SessionType,
+} from "@/types/database";
 
 export const SESSION_TYPE_META: Record<
   SessionType,
@@ -89,3 +95,48 @@ export function clampTargetReps(value: number): number {
   if (!Number.isFinite(n)) return 12;
   return Math.min(ROUTINE_LIMITS.MAX_REPS, Math.max(ROUTINE_LIMITS.MIN_REPS, n));
 }
+
+export const CARDIO_MODALITY_LABELS: Record<CardioModality, string> = {
+  caminadora: "Caminadora (inclinada / trote)",
+  bicicleta: "Bicicleta estática / Spinning",
+  eliptica: "Elíptica",
+  escaladora: "Escaladora (StairMaster)",
+  remo: "Remo ergómetro",
+  cuerda: "Saltar la cuerda",
+  hiit: "Intervalos HIIT / Sprints",
+  caminata: "Caminata libre",
+};
+
+export const CARDIO_MODALITIES: CardioModality[] = [
+  "caminadora",
+  "escaladora",
+  "bicicleta",
+  "eliptica",
+  "remo",
+  "cuerda",
+  "hiit",
+  "caminata",
+];
+
+export const CARDIO_INTENSITY_META: Record<
+  CardioIntensity,
+  { label: string; shortLabel: string; hint: string }
+> = {
+  zona_2: {
+    label: "Zona 2 · Quema grasa",
+    shortLabel: "Zona 2",
+    hint: "Ritmo constante donde puedes hablar (60–70% FC máx)",
+  },
+  moderado: {
+    label: "Moderado constante",
+    shortLabel: "Moderado",
+    hint: "Ritmo aeróbico firme y sostenido (70–80% FC máx)",
+  },
+  hiit: {
+    label: "HIIT · Intervalos",
+    shortLabel: "HIIT",
+    hint: "Picos intensos alternados con recuperación activa",
+  },
+};
+
+export const CARDIO_DURATION_PRESETS = [10, 15, 20, 30, 45] as const;

@@ -15,6 +15,7 @@ import {
   Dumbbell,
   Flag,
   Flame,
+  HeartPulse,
   History,
   Loader2,
   MessageSquare,
@@ -30,6 +31,8 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { useProfile } from "@/lib/useProfile";
 import {
+  CARDIO_INTENSITY_META,
+  CARDIO_MODALITY_LABELS,
   clampTargetReps,
   EQUIPMENT_LABELS,
   MUSCLE_GROUP_LABELS,
@@ -171,6 +174,15 @@ export default function StudentGymPage() {
   // Exercise photo/GIF modal
   const [previewExercise, setPreviewExercise] =
     useState<ExerciseCatalogItem | null>(null);
+
+  // Optional end-of-day finishers (Abs + Cardio) state
+  const [completedAbsMap, setCompletedAbsMap] = useState<
+    Record<string, boolean>
+  >({});
+  const [savingAbsId, setSavingAbsId] = useState<string | null>(null);
+  const [cardioDone, setCardioDone] = useState(false);
+  const [cardioMinutesInput, setCardioMinutesInput] = useState(20);
+  const [savingCardio, setSavingCardio] = useState(false);
 
   useEffect(() => {
     setSessionId(crypto.randomUUID());
@@ -351,6 +363,14 @@ export default function StudentGymPage() {
     activeRoutine?.routine_blocks[activeBlockIdx] ||
     activeRoutine?.routine_blocks[0] ||
     null;
+
+  useEffect(() => {
+    setCompletedAbsMap({});
+    setCardioDone(false);
+    setCardioMinutesInput(
+      activeRoutine?.finisher_cardio?.duration_minutes ?? 20
+    );
+  }, [activeRoutine?.id, activeRoutine?.finisher_cardio?.duration_minutes]);
 
   // Latest real weight per exercise (by exercise_id & exercise_name) so varying an exercise
   // automatically loads THAT exercise's own last lifted weight!
@@ -696,6 +716,11 @@ export default function StudentGymPage() {
     setActiveBlockIdx(0);
     setCurrentRound(1);
     setCompletedSets({});
+    setCompletedAbsMap({});
+    setCardioDone(false);
+    setCardioMinutesInput(
+      activeRoutine?.finisher_cardio?.duration_minutes ?? 20
+    );
     setSessionLogs([]);
     setSessionPRs([]);
     setPrKeys({});
@@ -703,6 +728,123 @@ export default function StudentGymPage() {
     setRestSecondsLeft(0);
     setRoundToast(null);
     setShowSummary(false);
+  }
+
+  async function saveOptionalFinisherLog(payload: {
+    exercise_id: string | null;
+    exercise_name: string;
+    round_number: number;
+    reps_completed: number;
+    notes: string | null;
+  }) {
+    if (!profile || !activeRoutine) return;
+    const activeSessionId = sessionId || crypto.randomUUID();
+    if (!sessionId) setSessionId(activeSessionId);
+
+    const logPayload = {
+      student_id: profile.id,
+      routine_id: activeRoutine.id,
+      block_id: null,
+      block_exercise_id: null,
+      exercise_id: payload.exercise_id,
+      exercise_name: payload.exercise_name,
+      session_type: activeRoutine.session_type,
+      workout_session_id: activeSessionId,
+      round_number: payload.round_number,
+      weight_kg: 0,
+      reps_completed: payload.reps_completed,
+      rpe: null,
+      notes: payload.notes,
+      completed: true,
+    };
+
+    const nowIso = new Date().toISOString();
+    let savedRow: WorkoutLog | null = null;
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      const queued = enqueueOfflineLog({
+        ...logPayload,
+        localId: crypto.randomUUID(),
+        performed_at: nowIso,
+      });
+      setOfflineCount(queued.length);
+      savedRow = {
+        ...logPayload,
+        id: `offline-${Date.now()}`,
+        performed_at: nowIso,
+      };
+    } else {
+      try {
+        const supabase = createClient();
+        const { data: inserted, error } = await supabase
+          .from("workout_logs")
+          .insert(logPayload)
+          .select("*")
+          .single();
+        if (error) throw error;
+        savedRow = inserted as WorkoutLog;
+      } catch {
+        const queued = enqueueOfflineLog({
+          ...logPayload,
+          localId: crypto.randomUUID(),
+          performed_at: nowIso,
+        });
+        setOfflineCount(queued.length);
+        savedRow = {
+          ...logPayload,
+          id: `offline-${Date.now()}`,
+          performed_at: nowIso,
+        };
+      }
+    }
+
+    if (savedRow) {
+      setLogs((prev) => [savedRow!, ...prev]);
+      setSessionLogs((prev) => [...prev, savedRow!]);
+    }
+  }
+
+  async function handleCompleteAbsExercise(
+    absEx: NonNullable<Routine["finisher_abs"]>["exercises"][number],
+    rounds: number
+  ) {
+    if (!activeRoutine || completedAbsMap[absEx.id] || savingAbsId) return;
+    setSavingAbsId(absEx.id);
+    try {
+      for (let r = 1; r <= rounds; r++) {
+        await saveOptionalFinisherLog({
+          exercise_id: absEx.exercise_id,
+          exercise_name: absEx.exercise_name,
+          round_number: r,
+          reps_completed: absEx.target_value,
+          notes:
+            absEx.metric === "seconds"
+              ? `Abdominales final · ${absEx.target_value}s`
+              : `Abdominales final · ${absEx.target_value} reps`,
+        });
+      }
+      setCompletedAbsMap((prev) => ({ ...prev, [absEx.id]: true }));
+    } finally {
+      setSavingAbsId(null);
+    }
+  }
+
+  async function handleCompleteCardioFinisher() {
+    if (!activeRoutine?.finisher_cardio || cardioDone || savingCardio) return;
+    setSavingCardio(true);
+    try {
+      const c = activeRoutine.finisher_cardio;
+      const mins = Math.max(1, Number(cardioMinutesInput) || c.duration_minutes);
+      await saveOptionalFinisherLog({
+        exercise_id: null,
+        exercise_name: `Cardio · ${CARDIO_MODALITY_LABELS[c.modality]}`,
+        round_number: 1,
+        reps_completed: mins,
+        notes: `${mins} min · ${CARDIO_INTENSITY_META[c.intensity].label}${c.notes ? ` · ${c.notes}` : ""}`,
+      });
+      setCardioDone(true);
+    } finally {
+      setSavingCardio(false);
+    }
   }
 
   // Candidate smart variants for "Variar / Máquina ocupada" modal (same pattern + other equipment first!)
@@ -1033,6 +1175,36 @@ export default function StudentGymPage() {
                         </button>
                       );
                     })}
+                    {activeRoutine.finisher_abs && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          document
+                            .getElementById("cierre-opcional")
+                            ?.scrollIntoView({ behavior: "smooth" })
+                        }
+                        className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-amber-400/40 bg-amber-400/10 px-2.5 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-400/20"
+                      >
+                        <Flame className="h-3.5 w-3.5" />
+                        <span>+ Abs</span>
+                      </button>
+                    )}
+                    {activeRoutine.finisher_cardio && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          document
+                            .getElementById("cierre-opcional")
+                            ?.scrollIntoView({ behavior: "smooth" })
+                        }
+                        className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-sky-500/40 bg-sky-500/10 px-2.5 py-1.5 text-xs font-semibold text-sky-300 hover:bg-sky-500/20"
+                      >
+                        <HeartPulse className="h-3.5 w-3.5" />
+                        <span>
+                          + Cardio {activeRoutine.finisher_cardio.duration_minutes}m
+                        </span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1516,6 +1688,232 @@ export default function StudentGymPage() {
                 )}
               </div>
             )}
+
+            {/* Optional End-of-Day Finishers: Abdominales & Cardio */}
+            {activeRoutine &&
+              (activeRoutine.finisher_abs || activeRoutine.finisher_cardio) && (
+                <section id="cierre-opcional" className="space-y-3 pt-2">
+                  <div className="flex items-center justify-between px-1">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                      Cierre al final del entrenamiento
+                    </p>
+                    <span className="text-[10px] text-zinc-500">Opcional</span>
+                  </div>
+
+                  {activeRoutine.finisher_abs && (
+                    <div className="rounded-3xl border border-amber-400/35 bg-zinc-900/80 p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-400/15 text-amber-400 border border-amber-400/35">
+                            <Flame className="h-4 w-4" />
+                          </div>
+                          <div>
+                            <h3 className="text-sm font-bold text-white">
+                              Abdominales al final
+                            </h3>
+                            <p className="text-[11px] text-zinc-400">
+                              {activeRoutine.finisher_abs.rounds} vueltas ·
+                              Descanso {activeRoutine.finisher_abs.rest_seconds}s
+                            </p>
+                          </div>
+                        </div>
+                        <span className="rounded-full border border-amber-400/40 bg-amber-400/10 px-2.5 py-0.5 text-[10px] font-bold text-amber-300">
+                          Opcional
+                        </span>
+                      </div>
+
+                      {activeRoutine.finisher_abs.exercises.length === 0 ? (
+                        <p className="text-xs text-zinc-500">
+                          Tu entrenador activó abdominales al final (sin
+                          ejercicios específicos todavía).
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {activeRoutine.finisher_abs.exercises.map((absEx) => {
+                            const done = Boolean(completedAbsMap[absEx.id]);
+                            const saving = savingAbsId === absEx.id;
+                            const mediaItem = absEx.exercise_id
+                              ? catalog.find((c) => c.id === absEx.exercise_id)
+                              : null;
+                            return (
+                              <div
+                                key={absEx.id}
+                                className={`flex items-center justify-between gap-3 rounded-2xl border p-3 transition ${
+                                  done
+                                    ? "border-emerald-500/50 bg-emerald-950/25"
+                                    : "border-zinc-800 bg-zinc-950/80"
+                                }`}
+                              >
+                                <div className="flex items-center gap-3 min-w-0">
+                                  {mediaItem && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setPreviewExercise(mediaItem)
+                                      }
+                                      className="shrink-0"
+                                      title="Ver Foto / Animación"
+                                    >
+                                      <ExerciseMediaPreview
+                                        name={absEx.exercise_name}
+                                        imageStartUrl={
+                                          mediaItem.image_start_url
+                                        }
+                                        imageEndUrl={mediaItem.image_end_url}
+                                        gifUrl={mediaItem.gif_url}
+                                        compact
+                                      />
+                                    </button>
+                                  )}
+                                  <div className="min-w-0">
+                                    <p className="truncate text-sm font-bold text-white">
+                                      {absEx.exercise_name}
+                                    </p>
+                                    <p className="mt-0.5 text-xs text-amber-300 font-semibold">
+                                      {activeRoutine.finisher_abs!.rounds} ×{" "}
+                                      {absEx.target_value}{" "}
+                                      {absEx.metric === "seconds"
+                                        ? "segundos"
+                                        : "reps"}
+                                    </p>
+                                    {absEx.notes && (
+                                      <p className="mt-0.5 text-[11px] text-zinc-400">
+                                        {absEx.notes}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  disabled={done || saving}
+                                  onClick={() =>
+                                    handleCompleteAbsExercise(
+                                      absEx,
+                                      activeRoutine.finisher_abs!.rounds
+                                    )
+                                  }
+                                  aria-label={`Completar ${absEx.exercise_name}`}
+                                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 transition ${
+                                    done
+                                      ? "border-emerald-400 bg-emerald-500 text-white"
+                                      : "border-amber-400/60 bg-amber-400/15 text-amber-300 hover:bg-amber-400 hover:text-zinc-950"
+                                  }`}
+                                >
+                                  {saving ? (
+                                    <Loader2 className="h-5 w-5 animate-spin" />
+                                  ) : (
+                                    <Check className="h-5 w-5 stroke-[2.75]" />
+                                  )}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {activeRoutine.finisher_cardio && (
+                    <div
+                      className={`rounded-3xl border p-4 space-y-3 transition ${
+                        cardioDone
+                          ? "border-emerald-500/50 bg-emerald-950/25"
+                          : "border-sky-500/35 bg-zinc-900/80"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400 border border-sky-500/35">
+                            <HeartPulse className="h-4 w-4" />
+                          </div>
+                          <div>
+                            <h3 className="text-sm font-bold text-white">
+                              Cardio ·{" "}
+                              {
+                                CARDIO_MODALITY_LABELS[
+                                  activeRoutine.finisher_cardio.modality
+                                ]
+                              }
+                            </h3>
+                            <p className="text-[11px] text-sky-300 font-semibold">
+                              {
+                                CARDIO_INTENSITY_META[
+                                  activeRoutine.finisher_cardio.intensity
+                                ].label
+                              }
+                            </p>
+                          </div>
+                        </div>
+                        <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2.5 py-0.5 text-[10px] font-bold text-sky-300">
+                          Opcional
+                        </span>
+                      </div>
+
+                      {activeRoutine.finisher_cardio.notes && (
+                        <p className="rounded-xl border border-sky-500/20 bg-zinc-950/70 px-3 py-1.5 text-xs text-zinc-300">
+                          Coach: {activeRoutine.finisher_cardio.notes}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 rounded-2xl border border-zinc-800 bg-zinc-950 p-1">
+                          <button
+                            type="button"
+                            disabled={cardioDone || cardioMinutesInput <= 5}
+                            onClick={() =>
+                              setCardioMinutesInput((m) => Math.max(5, m - 5))
+                            }
+                            className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-900 text-zinc-200 hover:bg-zinc-800 disabled:opacity-40"
+                          >
+                            <Minus className="h-4 w-4" />
+                          </button>
+                          <div className="px-2 text-center">
+                            <span className="text-lg font-black text-white tabular-nums">
+                              {cardioMinutesInput}
+                            </span>
+                            <span className="ml-1 text-xs text-zinc-400">
+                              min
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={cardioDone || cardioMinutesInput >= 120}
+                            onClick={() =>
+                              setCardioMinutesInput((m) => Math.min(120, m + 5))
+                            }
+                            className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-900 text-zinc-200 hover:bg-zinc-800 disabled:opacity-40"
+                          >
+                            <Plus className="h-4 w-4" />
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={cardioDone || savingCardio}
+                          onClick={handleCompleteCardioFinisher}
+                          className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl px-4 py-3 text-xs font-bold transition ${
+                            cardioDone
+                              ? "border border-emerald-400/60 bg-emerald-500 text-white"
+                              : "bg-sky-500 text-white hover:bg-sky-400"
+                          }`}
+                        >
+                          {savingCardio ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Check className="h-4 w-4" />
+                          )}
+                          <span>
+                            {cardioDone
+                              ? "Cardio registrado ✓"
+                              : "Marcar Cardio completado ✓"}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+              )}
           </div>
         )}
       </div>

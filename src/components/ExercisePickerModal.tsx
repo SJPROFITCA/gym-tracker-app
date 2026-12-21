@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Eye, Plus, Search, Upload, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -21,6 +21,8 @@ interface ExercisePickerModalProps {
   catalog: ExerciseCatalogItem[];
   allowCreate?: boolean;
   trainerId?: string;
+  initialMuscle?: MuscleGroup | "all";
+  selectLabel?: string;
   onClose: () => void;
   onSelect?: (exercise: ExerciseCatalogItem) => void;
   onCreated?: (exercise: ExerciseCatalogItem) => void;
@@ -31,15 +33,27 @@ export function ExercisePickerModal({
   catalog,
   allowCreate = false,
   trainerId,
+  initialMuscle = "all",
+  selectLabel = "Agregar al circuito",
   onClose,
   onSelect,
   onCreated,
 }: ExercisePickerModalProps) {
   const [query, setQuery] = useState("");
-  const [muscle, setMuscle] = useState<MuscleGroup | "all">("all");
+  const [muscle, setMuscle] = useState<MuscleGroup | "all">(initialMuscle);
   const [equipment, setEquipment] = useState<EquipmentType | "all" | "con_banco">(
     "all"
   );
+
+  useEffect(() => {
+    if (open) {
+      setMuscle(initialMuscle);
+      setQuery("");
+      setEquipment("all");
+      setPreviewItem(null);
+      setCreating(false);
+    }
+  }, [open, initialMuscle]);
   const [previewItem, setPreviewItem] = useState<ExerciseCatalogItem | null>(
     null
   );
@@ -220,7 +234,7 @@ export function ExercisePickerModal({
                     }}
                     className="flex-1 rounded-xl bg-emerald-500 py-2.5 text-sm font-semibold text-white hover:bg-emerald-400"
                   >
-                    Agregar al circuito
+                    {selectLabel}
                   </button>
                 )}
               </div>

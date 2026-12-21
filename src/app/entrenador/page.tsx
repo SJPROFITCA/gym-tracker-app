@@ -14,6 +14,8 @@ import {
   Copy,
   Dumbbell,
   Eye,
+  Flame,
+  HeartPulse,
   Layers,
   Link2,
   Loader2,
@@ -30,6 +32,10 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { useProfile } from "@/lib/useProfile";
 import {
+  CARDIO_DURATION_PRESETS,
+  CARDIO_INTENSITY_META,
+  CARDIO_MODALITIES,
+  CARDIO_MODALITY_LABELS,
   clampTargetReps,
   EQUIPMENT_LABELS,
   ROUTINE_LIMITS,
@@ -46,12 +52,17 @@ import { ExercisePickerModal } from "@/components/ExercisePickerModal";
 import { StudentAnalyticsPanel } from "@/components/trainer/StudentAnalyticsPanel";
 import type {
   BlockExercise,
+  CardioIntensity,
+  CardioModality,
   ExerciseCatalogItem,
   HistoryAccess,
   HealthMetric,
   Profile,
   Routine,
+  RoutineAbsFinisher,
+  RoutineAbsFinisherExercise,
   RoutineBlock,
+  RoutineCardioFinisher,
   SessionType,
   WorkoutLog,
 } from "@/types/database";
@@ -146,6 +157,9 @@ export default function TrainerDashboardPage() {
     null
   );
   const [pickerBlockId, setPickerBlockId] = useState<string | null>(null);
+  const [absPickerRoutineId, setAbsPickerRoutineId] = useState<string | null>(
+    null
+  );
   const [browseCatalogOpen, setBrowseCatalogOpen] = useState(false);
   const [previewExercise, setPreviewExercise] =
     useState<ExerciseCatalogItem | null>(null);
@@ -429,6 +443,8 @@ export default function TrainerDashboardPage() {
         is_active: true,
         is_template: opts?.asTemplate ?? false,
         template_group: opts?.asTemplate ? (opts.templateGroup || "General") : null,
+        finisher_abs: source.finisher_abs ?? null,
+        finisher_cardio: source.finisher_cardio ?? null,
       })
       .select("*")
       .single();
@@ -749,6 +765,8 @@ export default function TrainerDashboardPage() {
             is_active: true,
             is_template: routine.is_template,
             template_group: routine.template_group,
+            finisher_abs: routine.finisher_abs ?? null,
+            finisher_cardio: routine.finisher_cardio ?? null,
           })
           .select("*")
           .single();
@@ -811,6 +829,113 @@ export default function TrainerDashboardPage() {
     const supabase = createClient();
     await supabase.from("block_exercises").delete().eq("id", id);
     await refreshAllLists();
+  }
+
+  async function handleUpdateRoutineFinishers(
+    routineId: string,
+    patch: {
+      finisher_abs?: RoutineAbsFinisher | null;
+      finisher_cardio?: RoutineCardioFinisher | null;
+    }
+  ) {
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("routines")
+      .update(patch)
+      .eq("id", routineId);
+    if (error) {
+      flashToast(error.message);
+      return;
+    }
+    await refreshAllLists();
+  }
+
+  async function handleEnableAbsFinisher(routine: RoutineWithBlocks) {
+    await handleUpdateRoutineFinishers(routine.id, {
+      finisher_abs: {
+        rounds: 3,
+        rest_seconds: 45,
+        exercises: [],
+      },
+    });
+  }
+
+  async function handleAddAbsExercise(
+    routineId: string,
+    exercise: ExerciseCatalogItem
+  ) {
+    const targetRoutine = [...routines, ...templates].find(
+      (r) => r.id === routineId
+    );
+    if (!targetRoutine) return;
+    const current: RoutineAbsFinisher = targetRoutine.finisher_abs || {
+      rounds: 3,
+      rest_seconds: 45,
+      exercises: [],
+    };
+    if (current.exercises.length >= 6) {
+      flashToast("Máximo 6 ejercicios en el cierre de abdominales.");
+      setAbsPickerRoutineId(null);
+      return;
+    }
+    const isIsometric = /plancha|bridge|isométric|isometric/i.test(
+      exercise.name
+    );
+    const nextEx: RoutineAbsFinisherExercise = {
+      id: crypto.randomUUID(),
+      exercise_id: exercise.id,
+      exercise_name: exercise.name,
+      metric: isIsometric ? "seconds" : "reps",
+      target_value: isIsometric ? 45 : 15,
+      notes: null,
+    };
+    await handleUpdateRoutineFinishers(routineId, {
+      finisher_abs: {
+        ...current,
+        exercises: [...current.exercises, nextEx],
+      },
+    });
+    setAbsPickerRoutineId(null);
+  }
+
+  async function handleUpdateAbsExercise(
+    routine: RoutineWithBlocks,
+    absExId: string,
+    patch: Partial<RoutineAbsFinisherExercise>
+  ) {
+    if (!routine.finisher_abs) return;
+    const updated: RoutineAbsFinisher = {
+      ...routine.finisher_abs,
+      exercises: routine.finisher_abs.exercises.map((item) =>
+        item.id === absExId ? { ...item, ...patch } : item
+      ),
+    };
+    await handleUpdateRoutineFinishers(routine.id, { finisher_abs: updated });
+  }
+
+  async function handleDeleteAbsExercise(
+    routine: RoutineWithBlocks,
+    absExId: string
+  ) {
+    if (!routine.finisher_abs) return;
+    const updated: RoutineAbsFinisher = {
+      ...routine.finisher_abs,
+      exercises: routine.finisher_abs.exercises.filter(
+        (item) => item.id !== absExId
+      ),
+    };
+    await handleUpdateRoutineFinishers(routine.id, { finisher_abs: updated });
+  }
+
+  async function handleEnableCardioFinisher(routine: RoutineWithBlocks) {
+    await handleUpdateRoutineFinishers(routine.id, {
+      finisher_cardio: {
+        modality: "caminadora",
+        duration_minutes: 20,
+        intensity: "zona_2",
+        notes: "",
+      },
+    });
   }
 
   const filteredTemplates = useMemo(() => {
@@ -1315,6 +1440,18 @@ export default function TrainerDashboardPage() {
                                 Base: {routine.template_group}
                               </span>
                             )}
+                            {routine.finisher_abs && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-400/10 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                                <Flame className="h-2.5 w-2.5" />
+                                Abs
+                              </span>
+                            )}
+                            {routine.finisher_cardio && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/40 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
+                                <HeartPulse className="h-2.5 w-2.5" />
+                                Cardio {routine.finisher_cardio.duration_minutes}m
+                              </span>
+                            )}
                           </div>
                           <p className="text-xs text-zinc-400">
                             {routine.routine_blocks.length}/{ROUTINE_LIMITS.MAX_CIRCUITS}{" "}
@@ -1754,6 +1891,524 @@ export default function TrainerDashboardPage() {
                               : `Agregar otro Circuito (${routine.routine_blocks.length}/${ROUTINE_LIMITS.MAX_CIRCUITS})`}
                           </span>
                         </button>
+
+                        {/* Optional End-of-Day Finishers: Abdominales + Cardio */}
+                        <div className="space-y-3 border-t border-zinc-800/90 pt-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                              Cierre opcional al final del día
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                              {!routine.finisher_abs && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleEnableAbsFinisher(routine)
+                                  }
+                                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 py-1.5 text-xs font-semibold text-amber-300 hover:bg-amber-400/20 transition"
+                                >
+                                  <Flame className="h-3.5 w-3.5" />
+                                  <span>+ Programar Abdominales (opcional)</span>
+                                </button>
+                              )}
+                              {!routine.finisher_cardio && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleEnableCardioFinisher(routine)
+                                  }
+                                  className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 text-xs font-semibold text-sky-300 hover:bg-sky-500/20 transition"
+                                >
+                                  <HeartPulse className="h-3.5 w-3.5" />
+                                  <span>+ Programar Cardio (opcional)</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Optional Abs Finisher Editor */}
+                          {routine.finisher_abs && (
+                            <div className="rounded-2xl border border-amber-400/35 bg-amber-400/[0.04] p-3.5 space-y-3">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <Flame className="h-4 w-4 text-amber-400" />
+                                  <span className="text-sm font-bold text-white">
+                                    Abdominales al final
+                                  </span>
+                                  <span className="rounded-full border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                                    Opcional
+                                  </span>
+                                  <label className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1 text-xs text-zinc-300">
+                                    <span>Vueltas:</span>
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      max={8}
+                                      defaultValue={routine.finisher_abs.rounds}
+                                      onBlur={(e) => {
+                                        const val = Math.min(
+                                          8,
+                                          Math.max(1, Number(e.target.value) || 3)
+                                        );
+                                        if (val !== routine.finisher_abs?.rounds) {
+                                          handleUpdateRoutineFinishers(
+                                            routine.id,
+                                            {
+                                              finisher_abs: {
+                                                ...routine.finisher_abs!,
+                                                rounds: val,
+                                              },
+                                            }
+                                          );
+                                        }
+                                      }}
+                                      className="w-10 bg-transparent text-center font-bold text-amber-300 outline-none"
+                                    />
+                                  </label>
+                                  <label className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1 text-xs text-zinc-300">
+                                    <span>Descanso:</span>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={180}
+                                      step={15}
+                                      defaultValue={
+                                        routine.finisher_abs.rest_seconds
+                                      }
+                                      onBlur={(e) => {
+                                        const val = Math.max(
+                                          0,
+                                          Number(e.target.value) || 0
+                                        );
+                                        if (
+                                          val !==
+                                          routine.finisher_abs?.rest_seconds
+                                        ) {
+                                          handleUpdateRoutineFinishers(
+                                            routine.id,
+                                            {
+                                              finisher_abs: {
+                                                ...routine.finisher_abs!,
+                                                rest_seconds: val,
+                                              },
+                                            }
+                                          );
+                                        }
+                                      }}
+                                      className="w-12 bg-transparent text-center font-semibold text-zinc-200 outline-none"
+                                    />
+                                    <span className="text-zinc-500">s</span>
+                                  </label>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateRoutineFinishers(routine.id, {
+                                      finisher_abs: null,
+                                    })
+                                  }
+                                  className="text-xs text-zinc-400 hover:text-rose-400"
+                                >
+                                  Quitar
+                                </button>
+                              </div>
+
+                              <div className="space-y-2">
+                                {routine.finisher_abs.exercises.map((absEx) => {
+                                  const catalogItem = absEx.exercise_id
+                                    ? catalog.find(
+                                        (c) => c.id === absEx.exercise_id
+                                      )
+                                    : null;
+                                  const presets =
+                                    absEx.metric === "seconds"
+                                      ? [30, 45, 60]
+                                      : [12, 15, 20, 25];
+                                  return (
+                                    <div
+                                      key={`${absEx.id}-${absEx.metric}-${absEx.target_value}`}
+                                      className="rounded-xl border border-zinc-800/90 bg-zinc-950/80 p-2.5 space-y-2"
+                                    >
+                                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                                        <div className="flex items-center gap-3 min-w-0">
+                                          {catalogItem && (
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setPreviewExercise(catalogItem)
+                                              }
+                                              className="shrink-0"
+                                              title="Ver Foto / Animación"
+                                            >
+                                              <ExerciseMediaPreview
+                                                name={absEx.exercise_name}
+                                                imageStartUrl={
+                                                  catalogItem.image_start_url
+                                                }
+                                                imageEndUrl={
+                                                  catalogItem.image_end_url
+                                                }
+                                                gifUrl={catalogItem.gif_url}
+                                                compact
+                                              />
+                                            </button>
+                                          )}
+                                          <div className="min-w-0">
+                                            <p className="truncate text-sm font-semibold text-white">
+                                              {absEx.exercise_name}
+                                            </p>
+                                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                              <div className="inline-flex rounded-md border border-zinc-800 bg-zinc-900 p-0.5 text-[10px]">
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    handleUpdateAbsExercise(
+                                                      routine,
+                                                      absEx.id,
+                                                      {
+                                                        metric: "reps",
+                                                        target_value:
+                                                          absEx.metric ===
+                                                          "seconds"
+                                                            ? 15
+                                                            : absEx.target_value,
+                                                      }
+                                                    )
+                                                  }
+                                                  className={`rounded px-1.5 py-0.5 font-semibold ${
+                                                    absEx.metric === "reps"
+                                                      ? "bg-emerald-500/25 text-emerald-300"
+                                                      : "text-zinc-400"
+                                                  }`}
+                                                >
+                                                  Reps
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    handleUpdateAbsExercise(
+                                                      routine,
+                                                      absEx.id,
+                                                      {
+                                                        metric: "seconds",
+                                                        target_value:
+                                                          absEx.metric ===
+                                                          "reps"
+                                                            ? 45
+                                                            : absEx.target_value,
+                                                      }
+                                                    )
+                                                  }
+                                                  className={`rounded px-1.5 py-0.5 font-semibold ${
+                                                    absEx.metric === "seconds"
+                                                      ? "bg-amber-400/25 text-amber-300"
+                                                      : "text-zinc-400"
+                                                  }`}
+                                                >
+                                                  Seg
+                                                </button>
+                                              </div>
+                                              {presets.map((val) => (
+                                                <button
+                                                  key={val}
+                                                  type="button"
+                                                  onClick={() =>
+                                                    handleUpdateAbsExercise(
+                                                      routine,
+                                                      absEx.id,
+                                                      { target_value: val }
+                                                    )
+                                                  }
+                                                  className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold transition ${
+                                                    absEx.target_value === val
+                                                      ? "border-amber-400 bg-amber-400/20 text-amber-300"
+                                                      : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white"
+                                                  }`}
+                                                >
+                                                  {val}
+                                                  {absEx.metric === "seconds"
+                                                    ? "s"
+                                                    : ""}
+                                                </button>
+                                              ))}
+                                              <input
+                                                type="number"
+                                                min={5}
+                                                max={180}
+                                                defaultValue={absEx.target_value}
+                                                onBlur={(e) => {
+                                                  const v = Math.min(
+                                                    180,
+                                                    Math.max(
+                                                      5,
+                                                      Number(e.target.value) ||
+                                                        15
+                                                    )
+                                                  );
+                                                  if (v !== absEx.target_value) {
+                                                    handleUpdateAbsExercise(
+                                                      routine,
+                                                      absEx.id,
+                                                      { target_value: v }
+                                                    );
+                                                  }
+                                                }}
+                                                className="w-12 rounded-md border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-center text-[11px] text-white outline-none focus:border-amber-400"
+                                              />
+                                            </div>
+                                          </div>
+                                        </div>
+
+                                        <div className="flex items-center justify-end gap-1.5">
+                                          {catalogItem && (
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                setPreviewExercise(catalogItem)
+                                              }
+                                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white"
+                                            >
+                                              <Eye className="h-3.5 w-3.5" />
+                                            </button>
+                                          )}
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleDeleteAbsExercise(
+                                                routine,
+                                                absEx.id
+                                              )
+                                            }
+                                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-rose-400"
+                                          >
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                          </button>
+                                        </div>
+                                      </div>
+
+                                      <input
+                                        type="text"
+                                        defaultValue={absEx.notes || ""}
+                                        placeholder="Nota técnica opcional (ej: exhalar al subir, sin jalar el cuello)..."
+                                        onBlur={(e) => {
+                                          const val =
+                                            e.target.value.trim() || null;
+                                          if (val !== (absEx.notes || null)) {
+                                            handleUpdateAbsExercise(
+                                              routine,
+                                              absEx.id,
+                                              { notes: val }
+                                            );
+                                          }
+                                        }}
+                                        className="w-full rounded-lg border border-zinc-800/70 bg-zinc-900/60 px-2.5 py-1.5 text-[11px] text-zinc-200 placeholder:text-zinc-600 outline-none focus:border-amber-400/60"
+                                      />
+                                    </div>
+                                  );
+                                })}
+                              </div>
+
+                              <button
+                                type="button"
+                                disabled={
+                                  routine.finisher_abs.exercises.length >= 6
+                                }
+                                onClick={() =>
+                                  setAbsPickerRoutineId(routine.id)
+                                }
+                                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-amber-400/45 bg-amber-400/5 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-400/15 disabled:opacity-40 transition"
+                              >
+                                <Plus className="h-4 w-4" />
+                                <span>
+                                  Elegir ejercicio de abdominales (
+                                  {routine.finisher_abs.exercises.length}/6)
+                                </span>
+                              </button>
+                            </div>
+                          )}
+
+                          {/* Optional Cardio Finisher Editor */}
+                          {routine.finisher_cardio && (
+                            <div
+                              key={`${routine.id}-cardio-${routine.finisher_cardio.modality}-${routine.finisher_cardio.duration_minutes}-${routine.finisher_cardio.intensity}`}
+                              className="rounded-2xl border border-sky-500/35 bg-sky-500/[0.05] p-3.5 space-y-3"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <HeartPulse className="h-4 w-4 text-sky-400" />
+                                  <span className="text-sm font-bold text-white">
+                                    Cardio al final
+                                  </span>
+                                  <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
+                                    Opcional
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateRoutineFinishers(routine.id, {
+                                      finisher_cardio: null,
+                                    })
+                                  }
+                                  className="text-xs text-zinc-400 hover:text-rose-400"
+                                >
+                                  Quitar
+                                </button>
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                  <label className="mb-1 block text-[11px] text-zinc-400">
+                                    Modalidad / Máquina
+                                  </label>
+                                  <select
+                                    value={routine.finisher_cardio.modality}
+                                    onChange={(e) =>
+                                      handleUpdateRoutineFinishers(routine.id, {
+                                        finisher_cardio: {
+                                          ...routine.finisher_cardio!,
+                                          modality: e.target
+                                            .value as CardioModality,
+                                        },
+                                      })
+                                    }
+                                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white outline-none focus:border-sky-500"
+                                  >
+                                    {CARDIO_MODALITIES.map((m) => (
+                                      <option key={m} value={m}>
+                                        {CARDIO_MODALITY_LABELS[m]}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                <div>
+                                  <label className="mb-1 block text-[11px] text-zinc-400">
+                                    Duración (minutos)
+                                  </label>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {CARDIO_DURATION_PRESETS.map((mins) => (
+                                      <button
+                                        key={mins}
+                                        type="button"
+                                        onClick={() =>
+                                          handleUpdateRoutineFinishers(
+                                            routine.id,
+                                            {
+                                              finisher_cardio: {
+                                                ...routine.finisher_cardio!,
+                                                duration_minutes: mins,
+                                              },
+                                            }
+                                          )
+                                        }
+                                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                                          routine.finisher_cardio
+                                            ?.duration_minutes === mins
+                                            ? "border-sky-500 bg-sky-500/20 text-sky-200"
+                                            : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-white"
+                                        }`}
+                                      >
+                                        {mins}m
+                                      </button>
+                                    ))}
+                                    <input
+                                      type="number"
+                                      min={5}
+                                      max={120}
+                                      defaultValue={
+                                        routine.finisher_cardio.duration_minutes
+                                      }
+                                      onBlur={(e) => {
+                                        const v = Math.min(
+                                          120,
+                                          Math.max(
+                                            5,
+                                            Number(e.target.value) || 20
+                                          )
+                                        );
+                                        if (
+                                          v !==
+                                          routine.finisher_cardio
+                                            ?.duration_minutes
+                                        ) {
+                                          handleUpdateRoutineFinishers(
+                                            routine.id,
+                                            {
+                                              finisher_cardio: {
+                                                ...routine.finisher_cardio!,
+                                                duration_minutes: v,
+                                              },
+                                            }
+                                          );
+                                        }
+                                      }}
+                                      className="w-14 rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1.5 text-center text-xs font-bold text-white outline-none focus:border-sky-500"
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div>
+                                <label className="mb-1 block text-[11px] text-zinc-400">
+                                  Intensidad objetivo
+                                </label>
+                                <div className="grid grid-cols-3 gap-1.5">
+                                  {(
+                                    ["zona_2", "moderado", "hiit"] as CardioIntensity[]
+                                  ).map((lvl) => (
+                                    <button
+                                      key={lvl}
+                                      type="button"
+                                      onClick={() =>
+                                        handleUpdateRoutineFinishers(
+                                          routine.id,
+                                          {
+                                            finisher_cardio: {
+                                              ...routine.finisher_cardio!,
+                                              intensity: lvl,
+                                            },
+                                          }
+                                        )
+                                      }
+                                      className={`rounded-xl border px-2 py-2 text-xs font-semibold transition ${
+                                        routine.finisher_cardio?.intensity ===
+                                        lvl
+                                          ? "border-sky-500 bg-sky-500/20 text-white"
+                                          : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-white"
+                                      }`}
+                                    >
+                                      {CARDIO_INTENSITY_META[lvl].label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+
+                              <input
+                                type="text"
+                                defaultValue={
+                                  routine.finisher_cardio.notes || ""
+                                }
+                                placeholder="Indicación opcional (ej: inclinación 10–12%, velocidad 4.5 km/h o 1 min fuerte / 1 min suave)..."
+                                onBlur={(e) => {
+                                  const val = e.target.value.trim();
+                                  if (
+                                    val !==
+                                    (routine.finisher_cardio?.notes || "")
+                                  ) {
+                                    handleUpdateRoutineFinishers(routine.id, {
+                                      finisher_cardio: {
+                                        ...routine.finisher_cardio!,
+                                        notes: val || null,
+                                      },
+                                    });
+                                  }
+                                }}
+                                className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white placeholder:text-zinc-600 outline-none focus:border-sky-500"
+                              />
+                            </div>
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -2138,6 +2793,21 @@ export default function TrainerDashboardPage() {
         onCreated={(ex) => setCatalog((prev) => [ex, ...prev])}
         onSelect={(ex) => {
           if (pickerBlockId) handleAddExerciseToBlock(pickerBlockId, ex);
+        }}
+      />
+
+      {/* Exercise Picker Modal (adding to optional Abs finisher — pre-filtered to Core/Abdomen) */}
+      <ExercisePickerModal
+        open={Boolean(absPickerRoutineId)}
+        catalog={catalog}
+        allowCreate
+        trainerId={profile.id}
+        initialMuscle="core"
+        selectLabel="Agregar a abdominales"
+        onClose={() => setAbsPickerRoutineId(null)}
+        onCreated={(ex) => setCatalog((prev) => [ex, ...prev])}
+        onSelect={(ex) => {
+          if (absPickerRoutineId) handleAddAbsExercise(absPickerRoutineId, ex);
         }}
       />
 

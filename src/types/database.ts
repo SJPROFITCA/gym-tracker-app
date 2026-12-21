@@ -68,6 +68,40 @@ export interface ExerciseCatalogItem {
   updated_at: string;
 }
 
+export type CardioModality =
+  | "caminadora"
+  | "bicicleta"
+  | "eliptica"
+  | "escaladora"
+  | "remo"
+  | "cuerda"
+  | "hiit"
+  | "caminata";
+
+export type CardioIntensity = "zona_2" | "moderado" | "hiit";
+
+export interface RoutineAbsFinisherExercise {
+  id: string;
+  exercise_id: string | null;
+  exercise_name: string;
+  metric: "reps" | "seconds";
+  target_value: number;
+  notes?: string | null;
+}
+
+export interface RoutineAbsFinisher {
+  rounds: number;
+  rest_seconds: number;
+  exercises: RoutineAbsFinisherExercise[];
+}
+
+export interface RoutineCardioFinisher {
+  modality: CardioModality;
+  duration_minutes: number;
+  intensity: CardioIntensity;
+  notes?: string | null;
+}
+
 export interface Routine {
   id: string;
   student_id: string;
@@ -79,6 +113,8 @@ export interface Routine {
   is_active: boolean;
   is_template: boolean;
   template_group: string | null;
+  finisher_abs: RoutineAbsFinisher | null;
+  finisher_cardio: RoutineCardioFinisher | null;
   created_at: string;
   updated_at: string;
 }
