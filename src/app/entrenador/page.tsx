@@ -42,6 +42,7 @@ import { StudentAnalyticsPanel } from "@/components/trainer/StudentAnalyticsPane
 import type {
   BlockExercise,
   ExerciseCatalogItem,
+  HistoryAccess,
   HealthMetric,
   Profile,
   Routine,
@@ -104,6 +105,7 @@ export default function TrainerDashboardPage() {
     text: string;
   } | null>(null);
   const [assigning, setAssigning] = useState(false);
+  const [updatingHistoryAccess, setUpdatingHistoryAccess] = useState(false);
 
   // Toast banner for bulk actions
   const [actionToast, setActionToast] = useState<string | null>(null);
@@ -324,6 +326,36 @@ export default function TrainerDashboardPage() {
       });
     } finally {
       setAssigning(false);
+    }
+  }
+
+  async function handleSetStudentHistoryAccess(
+    studentId: string,
+    access: HistoryAccess
+  ) {
+    setUpdatingHistoryAccess(true);
+    try {
+      const supabase = createClient();
+      const { data, error } = await supabase.rpc("set_student_history_access", {
+        p_student_id: studentId,
+        p_access: access,
+      });
+      if (error) throw error;
+      const res = data as { ok: boolean; error?: string };
+      if (!res.ok) throw new Error(res.error || "No se pudo actualizar");
+
+      setStudents((prev) =>
+        prev.map((s) =>
+          s.id === studentId ? { ...s, history_access: access } : s
+        )
+      );
+      flashToast(
+        access === "last_10_days"
+          ? "Este alumno ahora solo verá los últimos 10 días en su app (tú sigues viendo todo)."
+          : "Este alumno ahora tiene acceso a todo su historial completo."
+      );
+    } finally {
+      setUpdatingHistoryAccess(false);
     }
   }
 
@@ -760,6 +792,8 @@ export default function TrainerDashboardPage() {
   ];
 
   const activeTarget = allTargets.find((t) => t.id === selectedStudentId);
+  const selectedStudentObj =
+    students.find((s) => s.id === selectedStudentId) || null;
   const displayedRoutines =
     activeTab === "templates" ? filteredTemplates : routines;
 
@@ -844,6 +878,53 @@ export default function TrainerDashboardPage() {
               </button>
             ))}
           </div>
+
+          {/* Per-student history visibility control (10 days vs Full) */}
+          {selectedStudentObj && activeTab !== "templates" && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-950/70 px-3.5 py-2.5">
+              <div>
+                <p className="text-xs font-semibold text-white">
+                  Historial visible para {selectedStudentObj.full_name || selectedStudentObj.email}
+                </p>
+                <p className="text-[11px] text-zinc-400">
+                  Tú como entrenador siempre ves toda la data completa.
+                </p>
+              </div>
+              <div className="inline-flex shrink-0 rounded-xl border border-zinc-800 bg-zinc-900 p-1 text-xs">
+                <button
+                  type="button"
+                  disabled={updatingHistoryAccess}
+                  onClick={() =>
+                    handleSetStudentHistoryAccess(
+                      selectedStudentObj.id,
+                      "last_10_days"
+                    )
+                  }
+                  className={`rounded-lg px-3 py-1.5 font-semibold transition ${
+                    selectedStudentObj.history_access === "last_10_days"
+                      ? "bg-amber-400 text-zinc-950"
+                      : "text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  Últimos 10 días
+                </button>
+                <button
+                  type="button"
+                  disabled={updatingHistoryAccess}
+                  onClick={() =>
+                    handleSetStudentHistoryAccess(selectedStudentObj.id, "full")
+                  }
+                  className={`rounded-lg px-3 py-1.5 font-semibold transition ${
+                    selectedStudentObj.history_access !== "last_10_days"
+                      ? "bg-emerald-500 text-white"
+                      : "text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  Historial completo
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Link existing student by email */}
           <form

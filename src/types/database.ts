@@ -2,6 +2,8 @@ export type UserRole = "entrenador" | "alumno";
 
 export type WeightUnit = "kg" | "lb";
 
+export type HistoryAccess = "last_10_days" | "full";
+
 export type SessionType = "carga_alta" | "carga_baja" | "tecnica";
 
 export type MuscleGroup =
@@ -40,6 +42,7 @@ export interface Profile {
   role: UserRole;
   trainer_id: string | null;
   weight_unit: WeightUnit;
+  history_access: HistoryAccess;
   health_sync_token: string;
   created_at: string;
   updated_at: string;

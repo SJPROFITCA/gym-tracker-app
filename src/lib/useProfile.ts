@@ -41,6 +41,7 @@ export function useProfile(options?: { requireAuth?: boolean }) {
         setProfile({
           ...(data as Profile),
           weight_unit: (data as Profile).weight_unit || "kg",
+          history_access: (data as Profile).history_access || "full",
         });
       }
     } catch (err) {

@@ -419,6 +419,23 @@ export default function StudentGymPage() {
 
   const unit = profile?.weight_unit || "kg";
   const weightStep = getWeightStep(unit);
+  const isLimitedTo10Days =
+    profile?.role !== "entrenador" &&
+    profile?.history_access === "last_10_days";
+
+  const visibleLogsForHistory = useMemo(() => {
+    if (!isLimitedTo10Days) return logs;
+    const cutoff = Date.now() - 10 * 24 * 60 * 60 * 1000;
+    return logs.filter((l) => new Date(l.performed_at).getTime() >= cutoff);
+  }, [logs, isLimitedTo10Days]);
+
+  const visibleHealthForHistory = useMemo(() => {
+    if (!isLimitedTo10Days) return healthMetrics;
+    const cutoff = Date.now() - 10 * 24 * 60 * 60 * 1000;
+    return healthMetrics.filter(
+      (h) => new Date(h.measured_at).getTime() >= cutoff
+    );
+  }, [healthMetrics, isLimitedTo10Days]);
 
   function isRoundCompleted(block: BlockWithExercises, roundNum: number) {
     if (block.block_exercises.length === 0) return false;
@@ -781,11 +798,12 @@ export default function StudentGymPage() {
         ) : activeTab === "progress" ? (
           <StudentAnalyticsPanel
             studentId={profile.id}
-            logs={logs}
-            healthMetrics={healthMetrics}
+            logs={visibleLogsForHistory}
+            healthMetrics={visibleHealthForHistory}
             weightUnit={unit}
             catalog={catalog}
             canEditBodyProgress
+            historyWindowDays={isLimitedTo10Days ? 10 : null}
           />
         ) : activeTab === "health" ? (
           <AppleHealthPanel profile={profile} onSaved={loadData} />
@@ -1720,7 +1738,7 @@ export default function StudentGymPage() {
 
             {(() => {
               const hist = getExerciseHistorySessions(
-                logs,
+                visibleLogsForHistory,
                 historyExerciseName,
                 5
               );

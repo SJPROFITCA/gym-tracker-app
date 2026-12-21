@@ -38,6 +38,7 @@ interface StudentAnalyticsPanelProps {
   weightUnit: WeightUnit;
   catalog?: ExerciseCatalogItem[];
   canEditBodyProgress?: boolean;
+  historyWindowDays?: number | null;
 }
 
 function formatShortDate(iso: string) {
@@ -52,6 +53,7 @@ export function StudentAnalyticsPanel({
   weightUnit,
   catalog = [],
   canEditBodyProgress = false,
+  historyWindowDays = null,
 }: StudentAnalyticsPanelProps) {
   const exerciseNames = useMemo(() => {
     const set = new Set<string>();
@@ -353,6 +355,19 @@ export function StudentAnalyticsPanel({
 
   return (
     <div className="space-y-6">
+      {historyWindowDays && (
+        <div className="flex items-center gap-2 rounded-2xl border border-amber-400/40 bg-amber-400/10 px-4 py-2.5 text-xs text-amber-200">
+          <History className="h-4 w-4 shrink-0 text-amber-400" />
+          <span>
+            Vista habilitada por tu entrenador:{" "}
+            <strong className="text-amber-300">
+              últimos {historyWindowDays} días de entrenamiento
+            </strong>
+            . Tu historial completo sigue guardado de forma segura.
+          </span>
+        </div>
+      )}
+
       {/* Alertas de fatiga / estancamiento */}
       {alerts.length > 0 && (
         <section className="rounded-2xl border border-amber-400/40 bg-amber-400/10 p-4 space-y-2">
