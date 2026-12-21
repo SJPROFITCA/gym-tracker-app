@@ -153,7 +153,7 @@ export function WarmupCalculatorModal({
           onClick={onClose}
           className="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-white hover:bg-emerald-400"
         >
-          Listo, empezar Bloque
+          Listo, empezar Circuito
         </button>
       </div>
     </div>

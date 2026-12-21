@@ -30,8 +30,10 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { useProfile } from "@/lib/useProfile";
 import {
+  clampTargetReps,
   EQUIPMENT_LABELS,
   MUSCLE_GROUP_LABELS,
+  ROUTINE_LIMITS,
   SESSION_TYPE_META,
 } from "@/lib/labels";
 import { getSmartExerciseVariants } from "@/lib/exerciseVariants";
@@ -308,7 +310,7 @@ export default function StudentGymPage() {
               last?.last_weight_kg ??
               ex.suggested_weight_kg ??
               0;
-            initialReps[ex.id] = ex.target_reps;
+            initialReps[ex.id] = clampTargetReps(ex.target_reps);
           }
         }
       }
@@ -485,7 +487,9 @@ export default function StudentGymPage() {
     const effectiveExerciseId = swapped ? swapped.id : ex.exercise_id;
 
     const wKg = Number(weightsKg[ex.id] ?? 0);
-    const repsCompleted = Number(reps[ex.id] ?? ex.target_reps);
+    const repsCompleted = clampTargetReps(
+      Number(reps[ex.id] ?? ex.target_reps)
+    );
     const rpeVal = rpeByEx[ex.id] ?? null;
     const noteVal = noteByEx[ex.id]?.trim() || null;
 
@@ -815,7 +819,7 @@ export default function StudentGymPage() {
             </h2>
             <p className="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
               {profile.role === "entrenador"
-                ? "Ve al botón 'Panel' arriba para crear tu primer Día de rutina y bloques, luego vuelve aquí para entrenarlo en Modo Gym."
+                ? "Ve al botón 'Panel' arriba para crear tu primer Día de rutina y circuitos, luego vuelve aquí para entrenarlo en Modo Gym."
                 : "Pide a tu entrenador que vincule tu correo o te comparta su enlace de invitación."}
             </p>
           </div>
@@ -989,7 +993,7 @@ export default function StudentGymPage() {
                 {/* Block switcher with live completed rounds count (inspect any block without losing progress!) */}
                 <div className="space-y-1.5">
                   <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
-                    Mapa del día (toca para ver qué viene o volver):
+                    Mapa de circuitos (toca para ver qué viene o volver):
                   </p>
                   <div className="flex gap-1.5 overflow-x-auto pb-0.5">
                     {activeRoutine.routine_blocks.map((b, idx) => {
@@ -1116,7 +1120,7 @@ export default function StudentGymPage() {
               <div className="space-y-3">
                 {activeBlock.block_exercises.length === 0 ? (
                   <p className="rounded-2xl border border-dashed border-zinc-800 p-6 text-center text-xs text-zinc-500">
-                    Este bloque todavía no tiene ejercicios cargados.
+                    Este circuito todavía no tiene ejercicios cargados.
                   </p>
                 ) : (
                   activeBlock.block_exercises.map((ex) => {
@@ -1275,16 +1279,16 @@ export default function StudentGymPage() {
                           </button>
                         </div>
 
-                        {/* Middle row: Weight + Reps */}
-                        <div className="mt-3.5 grid grid-cols-12 gap-2.5">
-                          <div className="col-span-8 flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-950 p-1.5">
+                        {/* Middle row: Weight + Reps (8–15) */}
+                        <div className="mt-3.5 grid grid-cols-12 gap-2">
+                          <div className="col-span-7 flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-950 p-1.5">
                             <button
                               type="button"
                               disabled={isDone}
                               onClick={() =>
                                 adjustDisplayWeight(ex.id, -weightStep)
                               }
-                              className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-900 text-zinc-200 hover:bg-zinc-800 disabled:opacity-40"
+                              className="flex h-10 w-9 items-center justify-center rounded-xl bg-zinc-900 text-zinc-200 hover:bg-zinc-800 disabled:opacity-40"
                             >
                               <Minus className="h-4 w-4" />
                             </button>
@@ -1301,9 +1305,9 @@ export default function StudentGymPage() {
                                     Number(e.target.value)
                                   )
                                 }
-                                className="w-16 bg-transparent text-center text-xl font-black text-white outline-none tabular-nums"
+                                className="w-14 bg-transparent text-center text-lg font-black text-white outline-none tabular-nums"
                               />
-                              <span className="text-xs font-semibold text-zinc-500">
+                              <span className="text-[11px] font-semibold text-zinc-500">
                                 {unit}
                               </span>
                             </div>
@@ -1313,32 +1317,76 @@ export default function StudentGymPage() {
                               onClick={() =>
                                 adjustDisplayWeight(ex.id, weightStep)
                               }
-                              className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-900 text-zinc-200 hover:bg-zinc-800 disabled:opacity-40"
+                              className="flex h-10 w-9 items-center justify-center rounded-xl bg-zinc-900 text-zinc-200 hover:bg-zinc-800 disabled:opacity-40"
                             >
                               <Plus className="h-4 w-4" />
                             </button>
                           </div>
 
-                          <div className="col-span-4 flex flex-col items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-950 px-2 py-1">
-                            <span className="text-[10px] uppercase text-zinc-500">
-                              Reps
-                            </span>
-                            <input
-                              type="number"
-                              min={0}
-                              disabled={isDone}
-                              value={currentReps}
-                              onChange={(e) =>
+                          <div className="col-span-5 flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-950 p-1.5">
+                            <button
+                              type="button"
+                              disabled={
+                                isDone || currentReps <= ROUTINE_LIMITS.MIN_REPS
+                              }
+                              onClick={() =>
                                 setReps((prev) => ({
                                   ...prev,
-                                  [ex.id]: Math.max(
-                                    0,
-                                    Number(e.target.value) || 0
+                                  [ex.id]: clampTargetReps(
+                                    (prev[ex.id] ?? ex.target_reps) - 1
                                   ),
                                 }))
                               }
-                              className="w-full bg-transparent text-center text-lg font-extrabold text-white outline-none tabular-nums"
-                            />
+                              aria-label="Restar repetición"
+                              className="flex h-10 w-8 items-center justify-center rounded-xl bg-zinc-900 text-zinc-200 hover:bg-zinc-800 disabled:opacity-35"
+                            >
+                              <Minus className="h-3.5 w-3.5" />
+                            </button>
+                            <div className="flex flex-col items-center">
+                              <span className="text-[9px] uppercase leading-none text-zinc-500">
+                                Reps
+                              </span>
+                              <input
+                                type="number"
+                                min={ROUTINE_LIMITS.MIN_REPS}
+                                max={ROUTINE_LIMITS.MAX_REPS}
+                                disabled={isDone}
+                                value={currentReps}
+                                onChange={(e) =>
+                                  setReps((prev) => ({
+                                    ...prev,
+                                    [ex.id]: Number(e.target.value) || 0,
+                                  }))
+                                }
+                                onBlur={(e) =>
+                                  setReps((prev) => ({
+                                    ...prev,
+                                    [ex.id]: clampTargetReps(
+                                      Number(e.target.value)
+                                    ),
+                                  }))
+                                }
+                                className="w-10 bg-transparent text-center text-base font-extrabold text-white outline-none tabular-nums"
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              disabled={
+                                isDone || currentReps >= ROUTINE_LIMITS.MAX_REPS
+                              }
+                              onClick={() =>
+                                setReps((prev) => ({
+                                  ...prev,
+                                  [ex.id]: clampTargetReps(
+                                    (prev[ex.id] ?? ex.target_reps) + 1
+                                  ),
+                                }))
+                              }
+                              aria-label="Sumar repetición"
+                              className="flex h-10 w-8 items-center justify-center rounded-xl bg-zinc-900 text-zinc-200 hover:bg-zinc-800 disabled:opacity-35"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                            </button>
                           </div>
                         </div>
 

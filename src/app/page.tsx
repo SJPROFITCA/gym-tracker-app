@@ -43,14 +43,14 @@ export default function Home() {
         <header className="space-y-4">
           <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/10 px-3.5 py-1.5 text-xs font-semibold text-amber-300">
             <Dumbbell className="h-3.5 w-3.5 text-amber-400" />
-            <span>PWA Instalable · 133 ejercicios precargados</span>
+            <span>PWA Instalable · 515 ejercicios precargados</span>
           </div>
 
           <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-white">
             GymTracker
           </h1>
           <p className="text-zinc-400 text-base sm:text-lg max-w-2xl leading-relaxed">
-            Seguimiento de rutinas por bloques y vueltas, progresión de cargas por
+            Seguimiento de rutinas por circuitos y vueltas, progresión de cargas por
             ejercicio y métricas de salud unificadas desde Apple Health.
           </p>
 
@@ -83,7 +83,7 @@ export default function Home() {
               </li>
               <li className="flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
-                <span>Bloques con 133 ejercicios + fotos/GIFs propios</span>
+                <span>Circuitos con 515 ejercicios + fotos/GIFs propios</span>
               </li>
               <li className="flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />

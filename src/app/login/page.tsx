@@ -111,7 +111,7 @@ export default function LoginPage() {
               GymTracker
             </h1>
             <p className="text-sm text-zinc-400">
-              Entrenamiento por bloques, cargas y Apple Health
+              Entrenamiento por circuitos, cargas y Apple Health
             </p>
           </div>
         </div>

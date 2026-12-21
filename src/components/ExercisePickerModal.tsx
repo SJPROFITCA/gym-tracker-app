@@ -220,7 +220,7 @@ export function ExercisePickerModal({
                     }}
                     className="flex-1 rounded-xl bg-emerald-500 py-2.5 text-sm font-semibold text-white hover:bg-emerald-400"
                   >
-                    Agregar al bloque
+                    Agregar al circuito
                   </button>
                 )}
               </div>

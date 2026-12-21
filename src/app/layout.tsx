@@ -27,7 +27,7 @@ export const metadata: Metadata = {
     template: "%s | GymTracker",
   },
   description:
-    "App PWA de seguimiento de gimnasio por bloques, progresión de cargas y métricas de Apple Health.",
+    "App PWA de seguimiento de gimnasio por circuitos, progresión de cargas y métricas de Apple Health.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,

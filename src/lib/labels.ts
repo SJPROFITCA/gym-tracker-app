@@ -73,3 +73,19 @@ export const EQUIPMENT_TYPES: EquipmentType[] = [
   "peso_corporal",
   "otro",
 ];
+
+export const ROUTINE_LIMITS = {
+  MIN_CIRCUITS: 1,
+  MAX_CIRCUITS: 4,
+  MIN_EXERCISES_PER_CIRCUIT: 1,
+  MAX_EXERCISES_PER_CIRCUIT: 6,
+  MIN_REPS: 8,
+  MAX_REPS: 15,
+  QUICK_REPS: [8, 10, 12, 15] as const,
+} as const;
+
+export function clampTargetReps(value: number): number {
+  const n = Math.round(Number(value));
+  if (!Number.isFinite(n)) return 12;
+  return Math.min(ROUTINE_LIMITS.MAX_REPS, Math.max(ROUTINE_LIMITS.MIN_REPS, n));
+}

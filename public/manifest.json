@@ -1,7 +1,7 @@
 {
   "name": "GymTracker — Entrenamiento y Salud",
   "short_name": "GymTracker",
-  "description": "Seguimiento de rutinas por bloques, evolución de cargas y métricas de salud.",
+  "description": "Seguimiento de rutinas por circuitos, evolución de cargas y métricas de salud.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

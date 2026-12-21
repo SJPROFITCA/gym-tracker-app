@@ -29,7 +29,12 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useProfile } from "@/lib/useProfile";
-import { EQUIPMENT_LABELS, SESSION_TYPE_META } from "@/lib/labels";
+import {
+  clampTargetReps,
+  EQUIPMENT_LABELS,
+  ROUTINE_LIMITS,
+  SESSION_TYPE_META,
+} from "@/lib/labels";
 import {
   getSmartExerciseVariants,
   pickBestVariationForDay,
@@ -389,7 +394,7 @@ export default function TrainerDashboardPage() {
 
       await supabase.from("routine_blocks").insert({
         routine_id: newRoutine.id,
-        name: "Bloque 1",
+        name: "Circuito 1",
         order_index: 1,
         rounds: 4,
         rest_seconds: 90,
@@ -430,7 +435,10 @@ export default function TrainerDashboardPage() {
 
     if (error || !newRoutine) throw error || new Error("No se pudo copiar la rutina");
 
-    for (const block of source.routine_blocks) {
+    for (const block of source.routine_blocks.slice(
+      0,
+      ROUTINE_LIMITS.MAX_CIRCUITS
+    )) {
       const { data: newBlock } = await supabase
         .from("routine_blocks")
         .insert({
@@ -444,15 +452,19 @@ export default function TrainerDashboardPage() {
         .select("*")
         .single();
 
-      if (newBlock && block.block_exercises.length > 0) {
+      const slicedExercises = block.block_exercises.slice(
+        0,
+        ROUTINE_LIMITS.MAX_EXERCISES_PER_CIRCUIT
+      );
+      if (newBlock && slicedExercises.length > 0) {
         await supabase.from("block_exercises").insert(
-          block.block_exercises.map((ex) => ({
+          slicedExercises.map((ex) => ({
             block_id: newBlock.id,
             exercise_id: ex.exercise_id,
             exercise_name: ex.exercise_name,
             muscle_group: ex.muscle_group,
             order_index: ex.order_index,
-            target_reps: ex.target_reps,
+            target_reps: clampTargetReps(ex.target_reps),
             suggested_weight_kg: ex.suggested_weight_kg,
             notes: ex.notes,
           }))
@@ -525,22 +537,33 @@ export default function TrainerDashboardPage() {
   }
 
   async function handleDeleteRoutine(routineId: string) {
-    if (!confirm("¿Eliminar este día y todos sus bloques?")) return;
+    if (!confirm("¿Eliminar este día y todos sus circuitos?")) return;
     const supabase = createClient();
     await supabase.from("routines").delete().eq("id", routineId);
     await refreshAllLists();
   }
 
   async function handleAddBlock(routine: RoutineWithBlocks) {
+    const currentCount = routine.routine_blocks?.length || 0;
+    if (currentCount >= ROUTINE_LIMITS.MAX_CIRCUITS) {
+      flashToast(
+        `Cada día permite un máximo de ${ROUTINE_LIMITS.MAX_CIRCUITS} circuitos.`
+      );
+      return;
+    }
     const supabase = createClient();
-    const nextIndex = (routine.routine_blocks?.length || 0) + 1;
-    await supabase.from("routine_blocks").insert({
+    const nextIndex = currentCount + 1;
+    const { error } = await supabase.from("routine_blocks").insert({
       routine_id: routine.id,
-      name: `Bloque ${nextIndex}`,
+      name: `Circuito ${nextIndex}`,
       order_index: nextIndex,
       rounds: 4,
       rest_seconds: 90,
     });
+    if (error) {
+      flashToast(error.message);
+      return;
+    }
     await refreshAllLists();
   }
 
@@ -576,7 +599,13 @@ export default function TrainerDashboardPage() {
     await refreshAllLists();
   }
 
-  async function handleDeleteBlock(blockId: string) {
+  async function handleDeleteBlock(routine: RoutineWithBlocks, blockId: string) {
+    if (routine.routine_blocks.length <= ROUTINE_LIMITS.MIN_CIRCUITS) {
+      flashToast(
+        `Cada día debe tener mínimo ${ROUTINE_LIMITS.MIN_CIRCUITS} circuito.`
+      );
+      return;
+    }
     const supabase = createClient();
     await supabase.from("routine_blocks").delete().eq("id", blockId);
     await refreshAllLists();
@@ -591,9 +620,17 @@ export default function TrainerDashboardPage() {
       (r) => r.routine_blocks
     );
     const block = allBlocks.find((b) => b.id === blockId);
-    const nextOrder = (block?.block_exercises?.length || 0) + 1;
+    const currentCount = block?.block_exercises?.length || 0;
+    if (currentCount >= ROUTINE_LIMITS.MAX_EXERCISES_PER_CIRCUIT) {
+      flashToast(
+        `Cada circuito permite un máximo de ${ROUTINE_LIMITS.MAX_EXERCISES_PER_CIRCUIT} ejercicios.`
+      );
+      setPickerBlockId(null);
+      return;
+    }
+    const nextOrder = currentCount + 1;
 
-    await supabase.from("block_exercises").insert({
+    const { error } = await supabase.from("block_exercises").insert({
       block_id: blockId,
       exercise_id: exercise.id,
       exercise_name: exercise.name,
@@ -602,6 +639,10 @@ export default function TrainerDashboardPage() {
       target_reps: 12,
       suggested_weight_kg: null,
     });
+    if (error) {
+      flashToast(error.message);
+      return;
+    }
 
     setPickerBlockId(null);
     await refreshAllLists();
@@ -639,8 +680,12 @@ export default function TrainerDashboardPage() {
       >
     >
   ) {
+    const safePatch =
+      patch.target_reps !== undefined
+        ? { ...patch, target_reps: clampTargetReps(patch.target_reps) }
+        : patch;
     const supabase = createClient();
-    await supabase.from("block_exercises").update(patch).eq("id", id);
+    await supabase.from("block_exercises").update(safePatch).eq("id", id);
     await refreshAllLists();
   }
 
@@ -710,7 +755,10 @@ export default function TrainerDashboardPage() {
 
         if (error || !newRoutine) throw error || new Error("No se pudo crear la variante");
 
-        for (const block of routine.routine_blocks) {
+        for (const block of routine.routine_blocks.slice(
+          0,
+          ROUTINE_LIMITS.MAX_CIRCUITS
+        )) {
           const { data: newBlock } = await supabase
             .from("routine_blocks")
             .insert({
@@ -724,9 +772,13 @@ export default function TrainerDashboardPage() {
             .select("*")
             .single();
 
-          if (newBlock && block.block_exercises.length > 0) {
+          const slicedExercises = block.block_exercises.slice(
+            0,
+            ROUTINE_LIMITS.MAX_EXERCISES_PER_CIRCUIT
+          );
+          if (newBlock && slicedExercises.length > 0) {
             await supabase.from("block_exercises").insert(
-              block.block_exercises.map((ex) => {
+              slicedExercises.map((ex) => {
                 const rep = proposals[ex.id];
                 return {
                   block_id: newBlock.id,
@@ -734,7 +786,7 @@ export default function TrainerDashboardPage() {
                   exercise_name: rep ? rep.name : ex.exercise_name,
                   muscle_group: rep ? rep.muscle_group : ex.muscle_group,
                   order_index: ex.order_index,
-                  target_reps: ex.target_reps,
+                  target_reps: clampTargetReps(ex.target_reps),
                   suggested_weight_kg: ex.suggested_weight_kg,
                   notes: ex.notes,
                 };
@@ -1206,7 +1258,7 @@ export default function TrainerDashboardPage() {
                     disabled={creatingRoutine}
                     className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-400 disabled:opacity-60"
                   >
-                    {creatingRoutine ? "Creando..." : "Crear Día y Bloque 1"}
+                    {creatingRoutine ? "Creando..." : "Crear Día y Circuito 1"}
                   </button>
                 </div>
               </form>
@@ -1222,7 +1274,7 @@ export default function TrainerDashboardPage() {
                 </p>
                 <p className="text-xs text-zinc-500">
                   {activeTab === "templates"
-                    ? "Arma una vez tus bloques de Base Hombres y Base Mujeres, y luego asígnalos a todos tus alumnos en 1 clic."
+                    ? "Arma una vez tus circuitos de Base Hombres y Base Mujeres, y luego asígnalos a todos tus alumnos en 1 clic."
                     : 'Crea un "Nuevo Día" personalizado o ve a "Plantillas Base" para asignarle una base en 1 clic.'}
                 </p>
               </div>
@@ -1265,7 +1317,8 @@ export default function TrainerDashboardPage() {
                             )}
                           </div>
                           <p className="text-xs text-zinc-400">
-                            {routine.routine_blocks.length} bloque(s) ·{" "}
+                            {routine.routine_blocks.length}/{ROUTINE_LIMITS.MAX_CIRCUITS}{" "}
+                            circuito(s) ·{" "}
                             {routine.routine_blocks.reduce(
                               (acc, b) => acc + b.block_exercises.length,
                               0
@@ -1345,6 +1398,25 @@ export default function TrainerDashboardPage() {
                                 <span className="text-sm font-bold text-white">
                                   {block.name}
                                 </span>
+                                <span
+                                  className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                                    block.block_exercises.length === 0
+                                      ? "border-amber-400/50 bg-amber-400/15 text-amber-300"
+                                      : block.block_exercises.length >=
+                                          ROUTINE_LIMITS.MAX_EXERCISES_PER_CIRCUIT
+                                        ? "border-amber-400/50 bg-amber-400/15 text-amber-300"
+                                        : "border-zinc-800 bg-zinc-950 text-zinc-400"
+                                  }`}
+                                >
+                                  {block.block_exercises.length}/
+                                  {ROUTINE_LIMITS.MAX_EXERCISES_PER_CIRCUIT} ej.
+                                  {block.block_exercises.length === 0
+                                    ? " · Mín. 1"
+                                    : block.block_exercises.length >=
+                                        ROUTINE_LIMITS.MAX_EXERCISES_PER_CIRCUIT
+                                      ? " · Máx"
+                                      : ""}
+                                </span>
                                 <label className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1 text-xs text-zinc-300">
                                   <span>Vueltas:</span>
                                   <input
@@ -1398,7 +1470,7 @@ export default function TrainerDashboardPage() {
                                   onClick={() =>
                                     handleMoveBlock(routine, blockIdx, -1)
                                   }
-                                  title="Subir bloque"
+                                  title="Subir circuito"
                                   className="rounded-lg border border-zinc-800 bg-zinc-950 p-1.5 text-zinc-400 hover:text-white disabled:opacity-30"
                                 >
                                   <ArrowUp className="h-3.5 w-3.5" />
@@ -1412,15 +1484,27 @@ export default function TrainerDashboardPage() {
                                   onClick={() =>
                                     handleMoveBlock(routine, blockIdx, 1)
                                   }
-                                  title="Bajar bloque"
+                                  title="Bajar circuito"
                                   className="rounded-lg border border-zinc-800 bg-zinc-950 p-1.5 text-zinc-400 hover:text-white disabled:opacity-30"
                                 >
                                   <ArrowDown className="h-3.5 w-3.5" />
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handleDeleteBlock(block.id)}
-                                  className="ml-1 text-xs text-zinc-500 hover:text-rose-400"
+                                  disabled={
+                                    routine.routine_blocks.length <=
+                                    ROUTINE_LIMITS.MIN_CIRCUITS
+                                  }
+                                  title={
+                                    routine.routine_blocks.length <=
+                                    ROUTINE_LIMITS.MIN_CIRCUITS
+                                      ? "Cada día debe tener mínimo 1 circuito"
+                                      : "Quitar circuito"
+                                  }
+                                  onClick={() =>
+                                    handleDeleteBlock(routine, block.id)
+                                  }
+                                  className="ml-1 text-xs text-zinc-500 hover:text-rose-400 disabled:opacity-30 disabled:cursor-not-allowed"
                                 >
                                   Quitar
                                 </button>
@@ -1437,7 +1521,7 @@ export default function TrainerDashboardPage() {
 
                                 return (
                                   <div
-                                    key={`${ex.id}-${unit}`}
+                                    key={`${ex.id}-${ex.target_reps}-${unit}`}
                                     className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-2.5 space-y-2"
                                   >
                                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1470,9 +1554,9 @@ export default function TrainerDashboardPage() {
                                           </p>
                                           <div className="mt-1 flex flex-wrap items-center gap-1.5">
                                             <span className="text-[11px] text-zinc-500">
-                                              Reps obj:
+                                              Reps (8–15):
                                             </span>
-                                            {[8, 12, 15].map((r) => (
+                                            {ROUTINE_LIMITS.QUICK_REPS.map((r) => (
                                               <button
                                                 key={r}
                                                 type="button"
@@ -1493,17 +1577,20 @@ export default function TrainerDashboardPage() {
                                             ))}
                                             <input
                                               type="number"
-                                              min={1}
-                                              defaultValue={ex.target_reps}
+                                              min={ROUTINE_LIMITS.MIN_REPS}
+                                              max={ROUTINE_LIMITS.MAX_REPS}
+                                              defaultValue={clampTargetReps(
+                                                ex.target_reps
+                                              )}
                                               onBlur={(e) => {
-                                                const v = Math.max(
-                                                  1,
-                                                  Number(e.target.value) || 12
+                                                const clamped = clampTargetReps(
+                                                  Number(e.target.value)
                                                 );
-                                                if (v !== ex.target_reps) {
+                                                e.target.value = String(clamped);
+                                                if (clamped !== ex.target_reps) {
                                                   handleUpdateBlockExercise(
                                                     ex.id,
-                                                    { target_reps: v }
+                                                    { target_reps: clamped }
                                                   );
                                                 }
                                               }}
@@ -1632,22 +1719,40 @@ export default function TrainerDashboardPage() {
 
                             <button
                               type="button"
+                              disabled={
+                                block.block_exercises.length >=
+                                ROUTINE_LIMITS.MAX_EXERCISES_PER_CIRCUIT
+                              }
                               onClick={() => setPickerBlockId(block.id)}
-                              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-emerald-500/40 bg-emerald-500/5 py-2.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/15 transition"
+                              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-emerald-500/40 bg-emerald-500/5 py-2.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/15 disabled:border-zinc-800 disabled:bg-zinc-950/40 disabled:text-zinc-500 disabled:cursor-not-allowed transition"
                             >
                               <Plus className="h-4 w-4" />
-                              <span>Agregar ejercicio al {block.name}</span>
+                              <span>
+                                {block.block_exercises.length >=
+                                ROUTINE_LIMITS.MAX_EXERCISES_PER_CIRCUIT
+                                  ? `Máximo alcanzado (${ROUTINE_LIMITS.MAX_EXERCISES_PER_CIRCUIT}/${ROUTINE_LIMITS.MAX_EXERCISES_PER_CIRCUIT} ejercicios en este circuito)`
+                                  : `Agregar ejercicio al ${block.name} (${block.block_exercises.length}/${ROUTINE_LIMITS.MAX_EXERCISES_PER_CIRCUIT})`}
+                              </span>
                             </button>
                           </div>
                         ))}
 
                         <button
                           type="button"
+                          disabled={
+                            routine.routine_blocks.length >=
+                            ROUTINE_LIMITS.MAX_CIRCUITS
+                          }
                           onClick={() => handleAddBlock(routine)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 disabled:border-zinc-800 disabled:bg-zinc-950/50 disabled:text-zinc-500 disabled:cursor-not-allowed transition"
                         >
                           <Plus className="h-4 w-4" />
-                          <span>Agregar otro Bloque / Tanda</span>
+                          <span>
+                            {routine.routine_blocks.length >=
+                            ROUTINE_LIMITS.MAX_CIRCUITS
+                              ? `Máximo alcanzado (${ROUTINE_LIMITS.MAX_CIRCUITS}/${ROUTINE_LIMITS.MAX_CIRCUITS} circuitos por día)`
+                              : `Agregar otro Circuito (${routine.routine_blocks.length}/${ROUTINE_LIMITS.MAX_CIRCUITS})`}
+                          </span>
                         </button>
                       </div>
                     )}
@@ -1855,7 +1960,7 @@ export default function TrainerDashboardPage() {
                   <strong className="text-zinc-200">
                     {varyExerciseTarget.exercise_name}
                   </strong>{" "}
-                  manteniendo reps y bloque
+                  manteniendo reps y circuito
                 </p>
               </div>
               <button
@@ -1945,7 +2050,7 @@ export default function TrainerDashboardPage() {
                   <span>Variar Día manteniendo la misma base</span>
                 </h3>
                 <p className="mt-0.5 text-xs text-zinc-400">
-                  Mismos músculos y bloques de{" "}
+                  Mismos músculos y circuitos de{" "}
                   <strong className="text-white">
                     {varyDayModal.routine.title}
                   </strong>
