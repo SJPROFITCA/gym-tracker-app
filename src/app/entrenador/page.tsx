@@ -1,22 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowDown,
   ArrowUp,
   BarChart3,
   BookOpen,
+  BookmarkPlus,
   Check,
   ChevronDown,
   ChevronUp,
   Copy,
   Dumbbell,
   Eye,
+  Layers,
   Link2,
   Loader2,
   MessageCircle,
   Plus,
+  Send,
   Trash2,
   UserPlus,
   Users,
@@ -49,6 +52,22 @@ interface RoutineWithBlocks extends Routine {
   routine_blocks: BlockWithExercises[];
 }
 
+const TEMPLATE_GROUPS = ["Hombres", "Mujeres", "General"] as const;
+
+function normalizeRoutines(data: RoutineWithBlocks[] | null): RoutineWithBlocks[] {
+  return (data || []).map((r) => ({
+    ...r,
+    routine_blocks: [...(r.routine_blocks || [])]
+      .sort((a, b) => a.order_index - b.order_index)
+      .map((b) => ({
+        ...b,
+        block_exercises: [...(b.block_exercises || [])].sort(
+          (a, b) => a.order_index - b.order_index
+        ),
+      })),
+  }));
+}
+
 export default function TrainerDashboardPage() {
   const router = useRouter();
   const {
@@ -62,11 +81,13 @@ export default function TrainerDashboardPage() {
   const [selectedStudentId, setSelectedStudentId] = useState<string>("");
   const [catalog, setCatalog] = useState<ExerciseCatalogItem[]>([]);
   const [routines, setRoutines] = useState<RoutineWithBlocks[]>([]);
+  const [templates, setTemplates] = useState<RoutineWithBlocks[]>([]);
   const [logs, setLogs] = useState<WorkoutLog[]>([]);
   const [healthMetrics, setHealthMetrics] = useState<HealthMetric[]>([]);
-  const [activeTab, setActiveTab] = useState<"routines" | "analytics">(
-    "routines"
-  );
+  const [activeTab, setActiveTab] = useState<
+    "routines" | "templates" | "analytics"
+  >("routines");
+  const [templateFilter, setTemplateFilter] = useState<string>("Todos");
   const [loadingData, setLoadingData] = useState(false);
 
   // Invite link & assign by email
@@ -78,18 +99,34 @@ export default function TrainerDashboardPage() {
   } | null>(null);
   const [assigning, setAssigning] = useState(false);
 
-  // New routine form
+  // Toast banner for bulk actions
+  const [actionToast, setActionToast] = useState<string | null>(null);
+
+  // New routine / template form
   const [showNewRoutine, setShowNewRoutine] = useState(false);
   const [routineTitle, setRoutineTitle] = useState("");
   const [routineDay, setRoutineDay] = useState("1");
   const [routineType, setRoutineType] = useState<SessionType>("carga_alta");
   const [routineNotes, setRoutineNotes] = useState("");
+  const [newTemplateGroup, setNewTemplateGroup] = useState<string>("Hombres");
   const [creatingRoutine, setCreatingRoutine] = useState(false);
 
-  // Clone routine modal
-  const [cloneSource, setCloneSource] = useState<RoutineWithBlocks | null>(null);
-  const [cloneTargetStudentId, setCloneTargetStudentId] = useState<string>("");
-  const [cloning, setCloning] = useState(false);
+  // Bulk Multi-Student Assignment Modal (1 routine OR full plan of multiple routines)
+  const [bulkModal, setBulkModal] = useState<{
+    title: string;
+    sourceRoutines: RoutineWithBlocks[];
+  } | null>(null);
+  const [bulkSelectedStudentIds, setBulkSelectedStudentIds] = useState<
+    string[]
+  >([]);
+  const [bulkAssigning, setBulkAssigning] = useState(false);
+
+  // Save routine as Base Template modal
+  const [saveAsTemplateSource, setSaveAsTemplateSource] =
+    useState<RoutineWithBlocks | null>(null);
+  const [saveAsTemplateGroup, setSaveAsTemplateGroup] =
+    useState<string>("Hombres");
+  const [savingTemplate, setSavingTemplate] = useState(false);
 
   // Expanded routine & modals
   const [expandedRoutineId, setExpandedRoutineId] = useState<string | null>(
@@ -106,11 +143,20 @@ export default function TrainerDashboardPage() {
     }
   }, [authLoading, profile, router]);
 
+  function flashToast(text: string) {
+    setActionToast(text);
+    setTimeout(() => setActionToast(null), 3500);
+  }
+
   const loadBaseData = useCallback(async () => {
     if (!profile || profile.role !== "entrenador") return;
     const supabase = createClient();
 
-    const [{ data: studentsData }, { data: catalogData }] = await Promise.all([
+    const [
+      { data: studentsData },
+      { data: catalogData },
+      { data: templatesData },
+    ] = await Promise.all([
       supabase
         .from("profiles")
         .select("*")
@@ -121,11 +167,22 @@ export default function TrainerDashboardPage() {
         .select("*")
         .order("muscle_group", { ascending: true })
         .order("name", { ascending: true }),
+      supabase
+        .from("routines")
+        .select(
+          `*, routine_blocks(*, block_exercises(*, exercise:exercise_catalog(*)))`
+        )
+        .eq("trainer_id", profile.id)
+        .eq("is_template", true)
+        .order("template_group", { ascending: true })
+        .order("day_number", { ascending: true })
+        .order("created_at", { ascending: true }),
     ]);
 
     const list = (studentsData as Profile[]) || [];
     setStudents(list);
     setCatalog((catalogData as ExerciseCatalogItem[]) || []);
+    setTemplates(normalizeRoutines(templatesData as RoutineWithBlocks[] | null));
 
     setSelectedStudentId((prev) => {
       if (prev) return prev;
@@ -150,6 +207,7 @@ export default function TrainerDashboardPage() {
               `*, routine_blocks(*, block_exercises(*, exercise:exercise_catalog(*)))`
             )
             .eq("student_id", selectedStudentId)
+            .eq("is_template", false)
             .order("day_number", { ascending: true })
             .order("created_at", { ascending: true }),
           supabase
@@ -166,18 +224,8 @@ export default function TrainerDashboardPage() {
             .limit(120),
         ]);
 
-      const normalized = ((routinesData as RoutineWithBlocks[]) || []).map(
-        (r) => ({
-          ...r,
-          routine_blocks: [...(r.routine_blocks || [])]
-            .sort((a, b) => a.order_index - b.order_index)
-            .map((b) => ({
-              ...b,
-              block_exercises: [...(b.block_exercises || [])].sort(
-                (a, b) => a.order_index - b.order_index
-              ),
-            })),
-        })
+      const normalized = normalizeRoutines(
+        routinesData as RoutineWithBlocks[] | null
       );
 
       setRoutines(normalized);
@@ -194,6 +242,10 @@ export default function TrainerDashboardPage() {
   useEffect(() => {
     loadStudentDetails();
   }, [loadStudentDetails]);
+
+  async function refreshAllLists() {
+    await Promise.all([loadBaseData(), loadStudentDetails()]);
+  }
 
   function getInviteUrl() {
     if (!profile || typeof window === "undefined") return "";
@@ -262,20 +314,26 @@ export default function TrainerDashboardPage() {
 
   async function handleCreateRoutine(e: React.FormEvent) {
     e.preventDefault();
-    if (!profile || !selectedStudentId || !routineTitle.trim()) return;
+    if (!profile || !routineTitle.trim()) return;
+    const creatingTemplate = activeTab === "templates";
+    const targetStudent = creatingTemplate ? profile.id : selectedStudentId;
+    if (!targetStudent) return;
+
     setCreatingRoutine(true);
     try {
       const supabase = createClient();
       const { data: newRoutine, error } = await supabase
         .from("routines")
         .insert({
-          student_id: selectedStudentId,
+          student_id: targetStudent,
           trainer_id: profile.id,
           title: routineTitle.trim(),
           day_number: Number(routineDay) || 1,
           session_type: routineType,
           notes: routineNotes.trim() || null,
           is_active: true,
+          is_template: creatingTemplate,
+          template_group: creatingTemplate ? newTemplateGroup : null,
         })
         .select("*")
         .single();
@@ -294,82 +352,136 @@ export default function TrainerDashboardPage() {
       setRoutineNotes("");
       setShowNewRoutine(false);
       setExpandedRoutineId(newRoutine.id);
-      await loadStudentDetails();
+      await refreshAllLists();
     } finally {
       setCreatingRoutine(false);
     }
   }
 
-  async function handleCloneRoutine() {
-    if (!profile || !cloneSource || !cloneTargetStudentId) return;
-    setCloning(true);
-    try {
-      const supabase = createClient();
-      const isSameStudent = cloneTargetStudentId === cloneSource.student_id;
-      const { data: newRoutine, error } = await supabase
-        .from("routines")
+  async function cloneRoutineRecord(
+    source: RoutineWithBlocks,
+    targetStudentId: string,
+    opts?: { asTemplate?: boolean; templateGroup?: string | null; appendCopySuffix?: boolean }
+  ) {
+    if (!profile) return;
+    const supabase = createClient();
+    const { data: newRoutine, error } = await supabase
+      .from("routines")
+      .insert({
+        student_id: targetStudentId,
+        trainer_id: profile.id,
+        title: opts?.appendCopySuffix ? `${source.title} (Copia)` : source.title,
+        day_number: source.day_number,
+        session_type: source.session_type,
+        notes: source.notes,
+        is_active: true,
+        is_template: opts?.asTemplate ?? false,
+        template_group: opts?.asTemplate ? (opts.templateGroup || "General") : null,
+      })
+      .select("*")
+      .single();
+
+    if (error || !newRoutine) throw error || new Error("No se pudo copiar la rutina");
+
+    for (const block of source.routine_blocks) {
+      const { data: newBlock } = await supabase
+        .from("routine_blocks")
         .insert({
-          student_id: cloneTargetStudentId,
-          trainer_id: profile.id,
-          title: isSameStudent
-            ? `${cloneSource.title} (Copia)`
-            : cloneSource.title,
-          day_number: cloneSource.day_number,
-          session_type: cloneSource.session_type,
-          notes: cloneSource.notes,
-          is_active: true,
+          routine_id: newRoutine.id,
+          name: block.name,
+          order_index: block.order_index,
+          rounds: block.rounds,
+          rest_seconds: block.rest_seconds,
+          notes: block.notes,
         })
         .select("*")
         .single();
 
-      if (error || !newRoutine) throw error || new Error("No se pudo duplicar");
+      if (newBlock && block.block_exercises.length > 0) {
+        await supabase.from("block_exercises").insert(
+          block.block_exercises.map((ex) => ({
+            block_id: newBlock.id,
+            exercise_id: ex.exercise_id,
+            exercise_name: ex.exercise_name,
+            muscle_group: ex.muscle_group,
+            order_index: ex.order_index,
+            target_reps: ex.target_reps,
+            suggested_weight_kg: ex.suggested_weight_kg,
+            notes: ex.notes,
+          }))
+        );
+      }
+    }
+  }
 
-      for (const block of cloneSource.routine_blocks) {
-        const { data: newBlock } = await supabase
-          .from("routine_blocks")
-          .insert({
-            routine_id: newRoutine.id,
-            name: block.name,
-            order_index: block.order_index,
-            rounds: block.rounds,
-            rest_seconds: block.rest_seconds,
-            notes: block.notes,
-          })
-          .select("*")
-          .single();
+  function openBulkAssignModal(
+    title: string,
+    sourceRoutines: RoutineWithBlocks[]
+  ) {
+    // Pre-select all assigned students by default if assigning a template, or current student otherwise
+    const defaultIds =
+      activeTab === "templates"
+        ? students.map((s) => s.id)
+        : students.filter((s) => s.id !== selectedStudentId).map((s) => s.id);
+    setBulkSelectedStudentIds(defaultIds);
+    setBulkModal({ title, sourceRoutines });
+  }
 
-        if (newBlock && block.block_exercises.length > 0) {
-          await supabase.from("block_exercises").insert(
-            block.block_exercises.map((ex) => ({
-              block_id: newBlock.id,
-              exercise_id: ex.exercise_id,
-              exercise_name: ex.exercise_name,
-              muscle_group: ex.muscle_group,
-              order_index: ex.order_index,
-              target_reps: ex.target_reps,
-              suggested_weight_kg: ex.suggested_weight_kg,
-              notes: ex.notes,
-            }))
-          );
+  function toggleBulkStudent(id: string) {
+    setBulkSelectedStudentIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  }
+
+  async function handleConfirmBulkAssign() {
+    if (!bulkModal || bulkSelectedStudentIds.length === 0) return;
+    setBulkAssigning(true);
+    try {
+      for (const studentId of bulkSelectedStudentIds) {
+        for (const source of bulkModal.sourceRoutines) {
+          const isSameStudentNonTemplate =
+            !source.is_template && source.student_id === studentId;
+          await cloneRoutineRecord(source, studentId, {
+            asTemplate: false,
+            appendCopySuffix: isSameStudentNonTemplate,
+          });
         }
       }
-
-      setCloneSource(null);
-      if (cloneTargetStudentId !== selectedStudentId) {
-        setSelectedStudentId(cloneTargetStudentId);
-      }
-      setExpandedRoutineId(newRoutine.id);
-      await loadStudentDetails();
+      const totalDays = bulkModal.sourceRoutines.length;
+      const totalStudents = bulkSelectedStudentIds.length;
+      setBulkModal(null);
+      await refreshAllLists();
+      flashToast(
+        `¡Listo! Se asignaron ${totalDays} día(s) a ${totalStudents} alumno(s). Cada uno lleva sus propios pesos.`
+      );
     } finally {
-      setCloning(false);
+      setBulkAssigning(false);
+    }
+  }
+
+  async function handleConfirmSaveAsTemplate() {
+    if (!profile || !saveAsTemplateSource) return;
+    setSavingTemplate(true);
+    try {
+      await cloneRoutineRecord(saveAsTemplateSource, profile.id, {
+        asTemplate: true,
+        templateGroup: saveAsTemplateGroup,
+      });
+      setSaveAsTemplateSource(null);
+      await loadBaseData();
+      flashToast(
+        `Guardada en Plantillas Base (${saveAsTemplateGroup}). Ya puedes asignarla a varios alumnos.`
+      );
+    } finally {
+      setSavingTemplate(false);
     }
   }
 
   async function handleDeleteRoutine(routineId: string) {
-    if (!confirm("¿Eliminar este día de rutina y todos sus bloques?")) return;
+    if (!confirm("¿Eliminar este día y todos sus bloques?")) return;
     const supabase = createClient();
     await supabase.from("routines").delete().eq("id", routineId);
-    await loadStudentDetails();
+    await refreshAllLists();
   }
 
   async function handleAddBlock(routine: RoutineWithBlocks) {
@@ -382,7 +494,7 @@ export default function TrainerDashboardPage() {
       rounds: 4,
       rest_seconds: 90,
     });
-    await loadStudentDetails();
+    await refreshAllLists();
   }
 
   async function handleMoveBlock(
@@ -405,7 +517,7 @@ export default function TrainerDashboardPage() {
         .update({ order_index: current.order_index })
         .eq("id", swap.id),
     ]);
-    await loadStudentDetails();
+    await refreshAllLists();
   }
 
   async function handleUpdateBlock(
@@ -414,13 +526,13 @@ export default function TrainerDashboardPage() {
   ) {
     const supabase = createClient();
     await supabase.from("routine_blocks").update(patch).eq("id", blockId);
-    await loadStudentDetails();
+    await refreshAllLists();
   }
 
   async function handleDeleteBlock(blockId: string) {
     const supabase = createClient();
     await supabase.from("routine_blocks").delete().eq("id", blockId);
-    await loadStudentDetails();
+    await refreshAllLists();
   }
 
   async function handleAddExerciseToBlock(
@@ -428,9 +540,10 @@ export default function TrainerDashboardPage() {
     exercise: ExerciseCatalogItem
   ) {
     const supabase = createClient();
-    const block = routines
-      .flatMap((r) => r.routine_blocks)
-      .find((b) => b.id === blockId);
+    const allBlocks = [...routines, ...templates].flatMap(
+      (r) => r.routine_blocks
+    );
+    const block = allBlocks.find((b) => b.id === blockId);
     const nextOrder = (block?.block_exercises?.length || 0) + 1;
 
     await supabase.from("block_exercises").insert({
@@ -444,7 +557,7 @@ export default function TrainerDashboardPage() {
     });
 
     setPickerBlockId(null);
-    await loadStudentDetails();
+    await refreshAllLists();
   }
 
   async function handleMoveExercise(
@@ -467,7 +580,7 @@ export default function TrainerDashboardPage() {
         .update({ order_index: current.order_index })
         .eq("id", swap.id),
     ]);
-    await loadStudentDetails();
+    await refreshAllLists();
   }
 
   async function handleUpdateBlockExercise(
@@ -478,14 +591,21 @@ export default function TrainerDashboardPage() {
   ) {
     const supabase = createClient();
     await supabase.from("block_exercises").update(patch).eq("id", id);
-    await loadStudentDetails();
+    await refreshAllLists();
   }
 
   async function handleDeleteBlockExercise(id: string) {
     const supabase = createClient();
     await supabase.from("block_exercises").delete().eq("id", id);
-    await loadStudentDetails();
+    await refreshAllLists();
   }
+
+  const filteredTemplates = useMemo(() => {
+    if (templateFilter === "Todos") return templates;
+    return templates.filter(
+      (t) => (t.template_group || "General") === templateFilter
+    );
+  }, [templates, templateFilter]);
 
   if (authLoading || !profile) {
     return (
@@ -511,6 +631,8 @@ export default function TrainerDashboardPage() {
   ];
 
   const activeTarget = allTargets.find((t) => t.id === selectedStudentId);
+  const displayedRoutines =
+    activeTab === "templates" ? filteredTemplates : routines;
 
   return (
     <AppShell
@@ -519,7 +641,14 @@ export default function TrainerDashboardPage() {
       onChangeUnit={updateWeightUnit}
     >
       <div className="space-y-6">
-        {/* Top bar: Student Selector + Invite Link + Catalog */}
+        {actionToast && (
+          <div className="flex items-center gap-2 rounded-2xl border border-amber-400/50 bg-amber-400/15 px-4 py-3 text-xs font-semibold text-amber-200">
+            <Check className="h-4 w-4 shrink-0 text-amber-400" />
+            <span>{actionToast}</span>
+          </div>
+        )}
+
+        {/* Top bar: Student Selector + Invite + Catalog */}
         <section className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2">
@@ -573,9 +702,10 @@ export default function TrainerDashboardPage() {
                 onClick={() => {
                   setSelectedStudentId(t.id);
                   setExpandedRoutineId(null);
+                  if (activeTab === "templates") setActiveTab("routines");
                 }}
                 className={`shrink-0 rounded-xl border px-3.5 py-2 text-left transition ${
-                  selectedStudentId === t.id
+                  selectedStudentId === t.id && activeTab !== "templates"
                     ? "border-emerald-500 bg-emerald-500/15 text-white"
                     : "border-zinc-800 bg-zinc-950/70 text-zinc-400 hover:border-zinc-700"
                 }`}
@@ -621,13 +751,16 @@ export default function TrainerDashboardPage() {
           )}
         </section>
 
-        {/* Tabs */}
-        <div className="flex items-center justify-between gap-3">
-          <div className="inline-flex rounded-xl border border-zinc-800 bg-zinc-900 p-1 text-xs">
+        {/* Main Tabs: Rutinas del alumno | Plantillas Base (Hombres/Mujeres) | Análisis */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex flex-wrap rounded-xl border border-zinc-800 bg-zinc-900 p-1 text-xs">
             <button
               type="button"
-              onClick={() => setActiveTab("routines")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 font-semibold transition ${
+              onClick={() => {
+                setActiveTab("routines");
+                setShowNewRoutine(false);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 font-semibold transition ${
                 activeTab === "routines"
                   ? "bg-emerald-500 text-white"
                   : "text-zinc-400 hover:text-white"
@@ -636,10 +769,27 @@ export default function TrainerDashboardPage() {
               <Dumbbell className="h-3.5 w-3.5" />
               <span>Rutinas ({routines.length})</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("templates");
+                setShowNewRoutine(false);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 font-semibold transition ${
+                activeTab === "templates"
+                  ? "bg-emerald-500 text-white"
+                  : "text-zinc-400 hover:text-white"
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5" />
+              <span>Plantillas Base ({templates.length})</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setActiveTab("analytics")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 font-semibold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 font-semibold transition ${
                 activeTab === "analytics"
                   ? "bg-emerald-500 text-white"
                   : "text-zinc-400 hover:text-white"
@@ -650,17 +800,88 @@ export default function TrainerDashboardPage() {
             </button>
           </div>
 
-          {activeTab === "routines" && (
-            <button
-              type="button"
-              onClick={() => setShowNewRoutine((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-bold text-zinc-950 hover:bg-amber-300 transition"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Nuevo Día</span>
-            </button>
+          {activeTab !== "analytics" && (
+            <div className="flex flex-wrap items-center gap-2">
+              {activeTab === "routines" && routines.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    openBulkAssignModal(
+                      `Plan completo de ${activeTarget?.label} (${routines.length} días)`,
+                      routines
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 transition"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  <span>Copiar plan a varios</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowNewRoutine((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-bold text-zinc-950 hover:bg-amber-300 transition"
+              >
+                <Plus className="h-4 w-4" />
+                <span>
+                  {activeTab === "templates" ? "Nueva Base (Día)" : "Nuevo Día"}
+                </span>
+              </button>
+            </div>
           )}
         </div>
+
+        {/* Template Group Filter Bar & Bulk Assign Base CTA */}
+        {activeTab === "templates" && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-zinc-800 bg-zinc-900/50 p-3.5">
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-white">
+                Bases reutilizables (Hombres / Mujeres / General)
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {["Todos", ...TEMPLATE_GROUPS].map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => setTemplateFilter(g)}
+                    className={`rounded-lg border px-3 py-1 text-xs font-semibold transition ${
+                      templateFilter === g
+                        ? "border-emerald-500 bg-emerald-500/20 text-white"
+                        : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-white"
+                    }`}
+                  >
+                    {g}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {filteredTemplates.length > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  openBulkAssignModal(
+                    templateFilter === "Todos"
+                      ? `Todas las Plantillas Base (${filteredTemplates.length} días)`
+                      : `Base "${templateFilter}" completa (${filteredTemplates.length} días)`,
+                    filteredTemplates
+                  )
+                }
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-bold text-zinc-950 hover:bg-amber-300 transition"
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>
+                  Asignar{" "}
+                  {templateFilter === "Todos"
+                    ? "Bases"
+                    : `Base ${templateFilter}`}{" "}
+                  ({filteredTemplates.length}d) a alumnos
+                </span>
+              </button>
+            )}
+          </div>
+        )}
 
         {loadingData ? (
           <div className="flex justify-center py-12">
@@ -677,7 +898,7 @@ export default function TrainerDashboardPage() {
           />
         ) : (
           <div className="space-y-4">
-            {/* Create Routine Form */}
+            {/* Create Routine / Template Form */}
             {showNewRoutine && (
               <form
                 onSubmit={handleCreateRoutine}
@@ -685,7 +906,9 @@ export default function TrainerDashboardPage() {
               >
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-bold text-white">
-                    Nuevo Día de Rutina para {activeTarget?.label}
+                    {activeTab === "templates"
+                      ? "Nuevo Día en Plantillas Base"
+                      : `Nuevo Día personalizado para ${activeTarget?.label}`}
                   </h2>
                   <button
                     type="button"
@@ -696,6 +919,26 @@ export default function TrainerDashboardPage() {
                   </button>
                 </div>
 
+                {activeTab === "templates" && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-zinc-400">Grupo base:</span>
+                    {TEMPLATE_GROUPS.map((g) => (
+                      <button
+                        key={g}
+                        type="button"
+                        onClick={() => setNewTemplateGroup(g)}
+                        className={`rounded-lg border px-3 py-1 text-xs font-semibold transition ${
+                          newTemplateGroup === g
+                            ? "border-amber-400 bg-amber-400/20 text-amber-300"
+                            : "border-zinc-800 bg-zinc-950 text-zinc-400"
+                        }`}
+                      >
+                        {g}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <div className="sm:col-span-2">
                     <label className="mb-1 block text-[11px] text-zinc-400">
@@ -705,7 +948,7 @@ export default function TrainerDashboardPage() {
                       required
                       value={routineTitle}
                       onChange={(e) => setRoutineTitle(e.target.value)}
-                      placeholder="Ej: Día 1 — Tren Inferior Fuerza"
+                      placeholder="Ej: Tren Inferior — Fuerza"
                       className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm text-white outline-none focus:border-emerald-500"
                     />
                   </div>
@@ -759,19 +1002,22 @@ export default function TrainerDashboardPage() {
               </form>
             )}
 
-            {/* Routines list */}
-            {routines.length === 0 ? (
+            {/* Routines / Templates list */}
+            {displayedRoutines.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-zinc-800 bg-zinc-900/30 p-8 text-center space-y-2">
                 <p className="text-sm font-medium text-zinc-300">
-                  Todavía no hay rutinas creadas para {activeTarget?.label}.
+                  {activeTab === "templates"
+                    ? `Todavía no creaste Plantillas Base${templateFilter !== "Todos" ? ` para "${templateFilter}"` : ""}.`
+                    : `Todavía no hay rutinas asignadas a ${activeTarget?.label}.`}
                 </p>
                 <p className="text-xs text-zinc-500">
-                  Presiona &quot;Nuevo Día&quot; para armar sesiones por bloques
-                  y vueltas con los 133 ejercicios precargados.
+                  {activeTab === "templates"
+                    ? "Arma una vez tus bloques de Base Hombres y Base Mujeres, y luego asígnalos a todos tus alumnos en 1 clic."
+                    : 'Crea un "Nuevo Día" personalizado o ve a "Plantillas Base" para asignarle una base en 1 clic.'}
                 </p>
               </div>
             ) : (
-              routines.map((routine) => {
+              displayedRoutines.map((routine) => {
                 const isOpen = expandedRoutineId === routine.id;
                 const meta = SESSION_TYPE_META[routine.session_type];
 
@@ -802,6 +1048,11 @@ export default function TrainerDashboardPage() {
                             >
                               {meta.label}
                             </span>
+                            {routine.is_template && routine.template_group && (
+                              <span className="rounded-full border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                                Base: {routine.template_group}
+                              </span>
+                            )}
                           </div>
                           <p className="text-xs text-zinc-400">
                             {routine.routine_blocks.length} bloque(s) ·{" "}
@@ -815,13 +1066,25 @@ export default function TrainerDashboardPage() {
                       </button>
 
                       <div className="flex items-center gap-1.5">
+                        {!routine.is_template && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSaveAsTemplateSource(routine);
+                              setSaveAsTemplateGroup("Hombres");
+                            }}
+                            title="Guardar como Plantilla Base (Hombres/Mujeres)"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-amber-300"
+                          >
+                            <BookmarkPlus className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                         <button
                           type="button"
-                          onClick={() => {
-                            setCloneSource(routine);
-                            setCloneTargetStudentId(selectedStudentId);
-                          }}
-                          title="Duplicar o copiar a otro alumno"
+                          onClick={() =>
+                            openBulkAssignModal(routine.title, [routine])
+                          }
+                          title="Asignar / copiar este día a uno o varios alumnos"
                           className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-emerald-400"
                         >
                           <Copy className="h-3.5 w-3.5" />
@@ -858,7 +1121,6 @@ export default function TrainerDashboardPage() {
                             key={block.id}
                             className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-3.5 space-y-3"
                           >
-                            {/* Block header + reorder */}
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex flex-wrap items-center gap-2">
                                 <span className="text-sm font-bold text-white">
@@ -882,7 +1144,7 @@ export default function TrainerDashboardPage() {
                                         });
                                       }
                                     }}
-                                    className="w-10 bg-transparent text-center font-bold text-emerald-400 outline-none"
+                                    className="w-10 bg-transparent text-center font-bold text-amber-300 outline-none"
                                   />
                                 </label>
                                 <label className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1 text-xs text-zinc-300">
@@ -946,7 +1208,7 @@ export default function TrainerDashboardPage() {
                               </div>
                             </div>
 
-                            {/* Exercises in block */}
+                            {/* Exercises */}
                             <div className="space-y-2">
                               {block.block_exercises.map((ex, exIdx) => {
                                 const suggestedDisplay =
@@ -1116,7 +1378,6 @@ export default function TrainerDashboardPage() {
                                       </div>
                                     </div>
 
-                                    {/* Trainer technical note per exercise */}
                                     <input
                                       type="text"
                                       defaultValue={ex.notes || ""}
@@ -1165,65 +1426,177 @@ export default function TrainerDashboardPage() {
         )}
       </div>
 
-      {/* Clone Routine Modal */}
-      {cloneSource && (
+      {/* Multi-Student Bulk Assignment Modal */}
+      {bulkModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
-          onClick={() => setCloneSource(null)}
+          onClick={() => setBulkModal(null)}
         >
           <div
-            className="w-full max-w-md rounded-3xl border border-zinc-800 bg-zinc-950 p-5 space-y-4"
+            className="w-full max-w-md rounded-3xl border border-zinc-800 bg-zinc-950 p-5 space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white">
-                Duplicar / Copiar rutina
-              </h3>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-white">
+                  Asignar a varios alumnos
+                </h3>
+                <p className="mt-0.5 text-xs text-zinc-400">
+                  {bulkModal.title} · cada alumno recibirá su propia copia para
+                  llevar sus pesos aparte.
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => setCloneSource(null)}
+                onClick={() => setBulkModal(null)}
                 className="rounded-lg border border-zinc-800 p-1.5 text-zinc-400 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="text-xs text-zinc-400">
-              Se copiará <strong className="text-white">{cloneSource.title}</strong>{" "}
-              con todos sus bloques ({cloneSource.routine_blocks.length}) y ejercicios.
-            </p>
-            <div>
-              <label className="mb-1 block text-xs text-zinc-300">
-                Asignar copia a:
-              </label>
-              <select
-                value={cloneTargetStudentId}
-                onChange={(e) => setCloneTargetStudentId(e.target.value)}
-                className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
-              >
-                {allTargets.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
+
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-zinc-400">
+                Seleccionados:{" "}
+                <strong className="text-amber-300">
+                  {bulkSelectedStudentIds.length}
+                </strong>{" "}
+                de {allTargets.length}
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setBulkSelectedStudentIds(allTargets.map((t) => t.id))
+                  }
+                  className="font-semibold text-emerald-400 hover:underline"
+                >
+                  Seleccionar todos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBulkSelectedStudentIds([])}
+                  className="text-zinc-500 hover:text-zinc-300"
+                >
+                  Ninguno
+                </button>
+              </div>
             </div>
-            <div className="flex gap-2">
+
+            <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
+              {allTargets.map((t) => {
+                const checked = bulkSelectedStudentIds.includes(t.id);
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => toggleBulkStudent(t.id)}
+                    className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition ${
+                      checked
+                        ? "border-emerald-500 bg-emerald-500/15"
+                        : "border-zinc-800 bg-zinc-900/70 hover:border-zinc-700"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-white">
+                        {t.label}
+                      </p>
+                      <p className="truncate text-[10px] text-zinc-400">
+                        {t.sub}
+                      </p>
+                    </div>
+                    <div
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+                        checked
+                          ? "border-emerald-400 bg-emerald-500 text-white"
+                          : "border-zinc-700 bg-zinc-950"
+                      }`}
+                    >
+                      {checked && <Check className="h-3.5 w-3.5" />}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => setCloneSource(null)}
+                onClick={() => setBulkModal(null)}
                 className="flex-1 rounded-xl border border-zinc-800 bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-300"
               >
                 Cancelar
               </button>
               <button
                 type="button"
-                disabled={cloning}
-                onClick={handleCloneRoutine}
-                className="flex-1 rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-white hover:bg-emerald-400 disabled:opacity-60"
+                disabled={bulkAssigning || bulkSelectedStudentIds.length === 0}
+                onClick={handleConfirmBulkAssign}
+                className="flex-1 rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-white hover:bg-emerald-400 disabled:opacity-50"
               >
-                {cloning ? "Copiando..." : "Copiar rutina"}
+                {bulkAssigning
+                  ? "Asignando..."
+                  : `Asignar a ${bulkSelectedStudentIds.length} alumno(s)`}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Save Routine as Base Template Modal */}
+      {saveAsTemplateSource && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => setSaveAsTemplateSource(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-3xl border border-zinc-800 bg-zinc-950 p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-white">
+                Guardar como Plantilla Base
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSaveAsTemplateSource(null)}
+                className="rounded-lg border border-zinc-800 p-1.5 text-zinc-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="text-xs text-zinc-400">
+              Guarda{" "}
+              <strong className="text-white">
+                {saveAsTemplateSource.title}
+              </strong>{" "}
+              en tus Plantillas Base para reutilizarla con varios alumnos.
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              {TEMPLATE_GROUPS.map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => setSaveAsTemplateGroup(g)}
+                  className={`rounded-xl border py-2 text-xs font-bold transition ${
+                    saveAsTemplateGroup === g
+                      ? "border-amber-400 bg-amber-400/20 text-amber-300"
+                      : "border-zinc-800 bg-zinc-900 text-zinc-400"
+                  }`}
+                >
+                  {g}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              disabled={savingTemplate}
+              onClick={handleConfirmSaveAsTemplate}
+              className="w-full rounded-xl bg-amber-400 py-2.5 text-xs font-bold text-zinc-950 hover:bg-amber-300 disabled:opacity-60"
+            >
+              {savingTemplate
+                ? "Guardando..."
+                : `Guardar en Base ${saveAsTemplateGroup}`}
+            </button>
           </div>
         </div>
       )}

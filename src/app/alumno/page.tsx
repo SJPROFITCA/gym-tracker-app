@@ -226,6 +226,7 @@ export default function StudentGymPage() {
           )
           .eq("student_id", profile.id)
           .eq("is_active", true)
+          .eq("is_template", false)
           .order("day_number", { ascending: true })
           .order("created_at", { ascending: true }),
         supabase

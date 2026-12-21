@@ -73,6 +73,8 @@ export interface Routine {
   session_type: SessionType;
   notes: string | null;
   is_active: boolean;
+  is_template: boolean;
+  template_group: string | null;
   created_at: string;
   updated_at: string;
 }
