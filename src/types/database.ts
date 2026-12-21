@@ -137,3 +137,30 @@ export interface HealthMetric {
   raw_payload: Record<string, unknown> | null;
   created_at: string;
 }
+
+export interface BodyMeasurement {
+  id: string;
+  student_id: string;
+  measured_at: string;
+  waist_cm: number | null;
+  hip_cm: number | null;
+  chest_cm: number | null;
+  arm_cm: number | null;
+  thigh_cm: number | null;
+  calf_cm: number | null;
+  notes: string | null;
+  created_at: string;
+}
+
+export type PhotoPose = "frente" | "perfil" | "espalda";
+
+export interface ProgressPhoto {
+  id: string;
+  student_id: string;
+  taken_at: string;
+  pose: PhotoPose;
+  storage_path: string;
+  weight_kg: number | null;
+  notes: string | null;
+  created_at: string;
+}

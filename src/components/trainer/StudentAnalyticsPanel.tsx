@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import {
   Activity,
+  AlertTriangle,
   CalendarDays,
   Flame,
   HeartPulse,
@@ -12,7 +13,10 @@ import {
   Trophy,
 } from "lucide-react";
 import { MUSCLE_GROUP_LABELS, SESSION_TYPE_META } from "@/lib/labels";
+import { detectTrainerAlerts } from "@/lib/progression";
 import { estimate1RMKg, formatWeight, kgToDisplay } from "@/lib/units";
+import { BodyHeatmapSvg } from "@/components/BodyHeatmapSvg";
+import { BodyProgressSection } from "@/components/BodyProgressSection";
 import { SimpleLineChart, type ChartPoint } from "@/components/SimpleLineChart";
 import type {
   ExerciseCatalogItem,
@@ -24,10 +28,12 @@ import type {
 } from "@/types/database";
 
 interface StudentAnalyticsPanelProps {
+  studentId: string;
   logs: WorkoutLog[];
   healthMetrics: HealthMetric[];
   weightUnit: WeightUnit;
   catalog?: ExerciseCatalogItem[];
+  canEditBodyProgress?: boolean;
 }
 
 function formatShortDate(iso: string) {
@@ -36,10 +42,12 @@ function formatShortDate(iso: string) {
 }
 
 export function StudentAnalyticsPanel({
+  studentId,
   logs,
   healthMetrics,
   weightUnit,
   catalog = [],
+  canEditBodyProgress = false,
 }: StudentAnalyticsPanelProps) {
   const exerciseNames = useMemo(() => {
     const set = new Set<string>();
@@ -232,10 +240,56 @@ export function StudentAnalyticsPanel({
     [sortedHealth]
   );
 
+  const alerts = useMemo(() => detectTrainerAlerts(logs), [logs]);
+
+  const setsByMuscleObj = useMemo(() => {
+    const obj: Partial<Record<MuscleGroup, number>> = {};
+    for (const item of weeklyMuscleSets) {
+      obj[item.muscle] = item.sets;
+    }
+    return obj;
+  }, [weeklyMuscleSets]);
+
   const maxMuscleSets = Math.max(...weeklyMuscleSets.map((m) => m.sets), 1);
 
   return (
     <div className="space-y-6">
+      {/* Alertas de fatiga / estancamiento */}
+      {alerts.length > 0 && (
+        <section className="rounded-2xl border border-amber-400/40 bg-amber-400/10 p-4 space-y-2">
+          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-amber-300">
+            <AlertTriangle className="h-4 w-4" />
+            <span>Alertas inteligentes de rendimiento ({alerts.length})</span>
+          </div>
+          <div className="space-y-1.5">
+            {alerts.map((al) => (
+              <p
+                key={`${al.type}-${al.exerciseName}`}
+                className="rounded-xl bg-zinc-950/70 px-3 py-2 text-xs text-zinc-200"
+              >
+                <strong className="text-amber-300">{al.exerciseName}:</strong>{" "}
+                {al.message}
+              </p>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Mapa de Calor Muscular Semanal (Body Heatmap SVG) */}
+      <section className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 sm:p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-white">
+              Mapa de calor muscular (últimos 7 días)
+            </h3>
+            <p className="text-xs text-zinc-400">
+              Toca cualquier músculo para ver las series acumuladas esta semana
+            </p>
+          </div>
+        </div>
+        <BodyHeatmapSvg setsByMuscle={setsByMuscleObj} />
+      </section>
+
       {/* Adherencia semanal + Series por grupo muscular */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <section className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-3">
@@ -528,6 +582,13 @@ export function StudentAnalyticsPanel({
           </div>
         </div>
       </section>
+
+      {/* Fotos de progreso privadas (Antes / Después) + Medidas corporales */}
+      <BodyProgressSection
+        studentId={studentId}
+        weightUnit={weightUnit}
+        readOnly={!canEditBodyProgress}
+      />
     </div>
   );
 }

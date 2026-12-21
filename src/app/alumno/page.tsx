@@ -9,9 +9,13 @@ import {
   CheckCheck,
   CheckCircle2,
   Clock,
+  CloudOff,
+  CloudUpload,
   Disc3,
   Dumbbell,
   Flag,
+  Flame,
+  History,
   Loader2,
   MessageSquare,
   Minus,
@@ -21,10 +25,20 @@ import {
   Timer,
   Trophy,
   X,
+  Zap,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useProfile } from "@/lib/useProfile";
 import { MUSCLE_GROUP_LABELS, SESSION_TYPE_META } from "@/lib/labels";
+import {
+  enqueueOfflineLog,
+  flushOfflineQueue,
+  readOfflineQueue,
+} from "@/lib/offlineQueue";
+import {
+  getExerciseHistorySessions,
+  getProgressiveOverloadSuggestion,
+} from "@/lib/progression";
 import {
   displayToKg,
   estimate1RMKg,
@@ -35,6 +49,7 @@ import {
 import { AppShell } from "@/components/AppShell";
 import { ExerciseMediaPreview } from "@/components/ExerciseMediaPreview";
 import { PlateCalculatorModal } from "@/components/PlateCalculatorModal";
+import { WarmupCalculatorModal } from "@/components/WarmupCalculatorModal";
 import { StudentAnalyticsPanel } from "@/components/trainer/StudentAnalyticsPanel";
 import { AppleHealthPanel } from "@/components/student/AppleHealthPanel";
 import type {
@@ -123,8 +138,20 @@ export default function StudentGymPage() {
   >({});
   const [swapTargetEx, setSwapTargetEx] = useState<BlockExercise | null>(null);
 
-  // Plate calculator modal
+  // Plate calculator, Warm-up calculator & Inline Exercise History modals
   const [plateCalcWeight, setPlateCalcWeight] = useState<number | null>(null);
+  const [warmupTarget, setWarmupTarget] = useState<{
+    name: string;
+    weightDisplay: number;
+  } | null>(null);
+  const [historyExerciseName, setHistoryExerciseName] = useState<string | null>(
+    null
+  );
+
+  // Offline queue state
+  const [isOnline, setIsOnline] = useState<boolean>(true);
+  const [offlineCount, setOfflineCount] = useState<number>(0);
+  const [syncingOffline, setSyncingOffline] = useState<boolean>(false);
 
   const [savingExerciseId, setSavingExerciseId] = useState<string | null>(null);
   const [markingWholeRound, setMarkingWholeRound] = useState(false);
@@ -141,6 +168,34 @@ export default function StudentGymPage() {
   useEffect(() => {
     setSessionId(crypto.randomUUID());
     setSessionStartedAt(Date.now());
+    setIsOnline(navigator.onLine);
+    setOfflineCount(readOfflineQueue().length);
+
+    const handleOnline = async () => {
+      setIsOnline(true);
+      const pending = readOfflineQueue();
+      if (pending.length > 0) {
+        setSyncingOffline(true);
+        const { syncedLogs, remaining } = await flushOfflineQueue();
+        if (syncedLogs.length > 0) {
+          setLogs((prev) => [...syncedLogs, ...prev]);
+        }
+        setOfflineCount(remaining.length);
+        setSyncingOffline(false);
+      }
+    };
+
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    if (navigator.onLine && readOfflineQueue().length > 0) {
+      handleOnline();
+    }
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
   }, []);
 
   // Session duration clock
@@ -356,41 +411,67 @@ export default function StudentGymPage() {
       Boolean(prevBest) &&
       (wKg > prevBest!.maxWeightKg || est1RM > prevBest!.max1RMKg + 0.5);
 
-    const supabase = createClient();
-    const { data: insertedLog, error } = await supabase
-      .from("workout_logs")
-      .insert({
-        student_id: profile.id,
-        routine_id: activeRoutine.id,
-        block_id: block.id,
-        block_exercise_id: ex.id,
-        exercise_id: effectiveExerciseId,
-        exercise_name: effectiveName,
-        session_type: activeRoutine.session_type,
-        workout_session_id: activeSessionId,
-        round_number: roundNum,
-        weight_kg: wKg,
-        reps_completed: repsCompleted,
-        rpe: rpeVal,
-        notes: noteVal,
-        completed: true,
-      })
-      .select("*")
-      .single();
+    const logPayload = {
+      student_id: profile.id,
+      routine_id: activeRoutine.id,
+      block_id: block.id,
+      block_exercise_id: ex.id,
+      exercise_id: effectiveExerciseId,
+      exercise_name: effectiveName,
+      session_type: activeRoutine.session_type,
+      workout_session_id: activeSessionId,
+      round_number: roundNum,
+      weight_kg: wKg,
+      reps_completed: repsCompleted,
+      rpe: rpeVal,
+      notes: noteVal,
+      completed: true,
+    };
 
-    if (error) throw error;
+    let savedRow: WorkoutLog | null = null;
+    const nowIso = new Date().toISOString();
 
-    if (insertedLog) {
-      const logRow = insertedLog as WorkoutLog;
-      setLogs((prev) => [logRow, ...prev]);
-      setSessionLogs((prev) => [...prev, logRow]);
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      const queued = enqueueOfflineLog({
+        ...logPayload,
+        localId: crypto.randomUUID(),
+        performed_at: nowIso,
+      });
+      setOfflineCount(queued.length);
+      savedRow = { ...logPayload, id: `offline-${Date.now()}`, performed_at: nowIso };
+    } else {
+      try {
+        const supabase = createClient();
+        const { data: insertedLog, error } = await supabase
+          .from("workout_logs")
+          .insert(logPayload)
+          .select("*")
+          .single();
+
+        if (error) throw error;
+        savedRow = insertedLog as WorkoutLog;
+      } catch {
+        // Fallback to offline queue if network drops mid-request
+        const queued = enqueueOfflineLog({
+          ...logPayload,
+          localId: crypto.randomUUID(),
+          performed_at: nowIso,
+        });
+        setOfflineCount(queued.length);
+        savedRow = { ...logPayload, id: `offline-${Date.now()}`, performed_at: nowIso };
+      }
+    }
+
+    if (savedRow) {
+      setLogs((prev) => [savedRow!, ...prev]);
+      setSessionLogs((prev) => [...prev, savedRow!]);
       setLatestWeights((prev) => ({
         ...prev,
         [ex.id]: {
           block_exercise_id: ex.id,
           last_weight_kg: wKg,
           last_reps_completed: repsCompleted,
-          last_performed_at: logRow.performed_at,
+          last_performed_at: savedRow!.performed_at,
         },
       }));
     }
@@ -624,10 +705,12 @@ export default function StudentGymPage() {
           </div>
         ) : activeTab === "progress" ? (
           <StudentAnalyticsPanel
+            studentId={profile.id}
             logs={logs}
             healthMetrics={healthMetrics}
             weightUnit={unit}
             catalog={catalog}
+            canEditBodyProgress
           />
         ) : activeTab === "health" ? (
           <AppleHealthPanel profile={profile} onSaved={loadData} />
@@ -645,6 +728,43 @@ export default function StudentGymPage() {
           </div>
         ) : (
           <div className="space-y-4">
+            {/* Offline / Pending Sync Banner */}
+            {(!isOnline || offlineCount > 0) && (
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-400/40 bg-amber-400/10 px-4 py-2.5 text-xs">
+                <div className="flex items-center gap-2 text-amber-200">
+                  {!isOnline ? (
+                    <CloudOff className="h-4 w-4 shrink-0 text-amber-400" />
+                  ) : (
+                    <CloudUpload className="h-4 w-4 shrink-0 text-amber-400" />
+                  )}
+                  <span>
+                    {!isOnline
+                      ? `Sin conexión · ${offlineCount} serie(s) guardadas en tu teléfono (se subirán solas al volver la señal).`
+                      : `${offlineCount} serie(s) pendientes de sincronizar con Supabase.`}
+                  </span>
+                </div>
+                {isOnline && offlineCount > 0 && (
+                  <button
+                    type="button"
+                    disabled={syncingOffline}
+                    onClick={async () => {
+                      setSyncingOffline(true);
+                      const { syncedLogs, remaining } =
+                        await flushOfflineQueue();
+                      if (syncedLogs.length > 0) {
+                        setLogs((prev) => [...syncedLogs, ...prev]);
+                      }
+                      setOfflineCount(remaining.length);
+                      setSyncingOffline(false);
+                    }}
+                    className="shrink-0 rounded-lg bg-amber-400 px-2.5 py-1 font-bold text-zinc-950"
+                  >
+                    {syncingOffline ? "Subiendo..." : "Sincronizar"}
+                  </button>
+                )}
+              </div>
+            )}
+
             {/* Day / Routine Selector */}
             <div className="flex gap-2 overflow-x-auto pb-1">
               {routines.map((r) => {
@@ -924,6 +1044,14 @@ export default function StudentGymPage() {
                     const currentReps = reps[ex.id] ?? ex.target_reps;
                     const extrasOpen = openExtrasExId === ex.id;
                     const currentRpe = rpeByEx[ex.id] ?? null;
+                    const overloadTip = !isDone
+                      ? getProgressiveOverloadSuggestion(
+                          logs,
+                          displayName,
+                          ex.target_reps,
+                          unit
+                        )
+                      : null;
 
                     return (
                       <div
@@ -999,6 +1127,34 @@ export default function StudentGymPage() {
                               <p className="mt-1.5 rounded-lg bg-zinc-950/70 px-2.5 py-1 text-[11px] text-amber-200/90 border border-amber-500/20">
                                 Coach: {ex.notes}
                               </p>
+                            )}
+
+                            {overloadTip && (
+                              <div className="mt-1.5">
+                                {overloadTip.action === "increase" ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setDisplayWeight(
+                                        ex.id,
+                                        overloadTip.suggestedDisplay
+                                      )
+                                    }
+                                    title={overloadTip.reason}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-400/15 px-2 py-0.5 text-[11px] font-bold text-amber-300 hover:bg-amber-400/25 transition"
+                                  >
+                                    <Zap className="h-3 w-3" />
+                                    <span>
+                                      Sugerencia: subir a{" "}
+                                      {overloadTip.suggestedDisplay} {unit}
+                                    </span>
+                                  </button>
+                                ) : (
+                                  <span className="inline-block rounded-lg border border-zinc-800 bg-zinc-950/80 px-2 py-0.5 text-[10px] text-zinc-400">
+                                    {overloadTip.reason}
+                                  </span>
+                                )}
+                              </div>
                             )}
                           </div>
 
@@ -1089,9 +1245,9 @@ export default function StudentGymPage() {
                           </div>
                         </div>
 
-                        {/* Action bar: Plate calc, Swap ("máquina ocupada"), RPE/Nota */}
+                        {/* Action bar: Plate calc, Warm-up, History, Swap, RPE/Nota */}
                         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() =>
@@ -1101,6 +1257,35 @@ export default function StudentGymPage() {
                             >
                               <Disc3 className="h-3.5 w-3.5 text-emerald-400" />
                               <span>Discos</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setWarmupTarget({
+                                  name: displayName,
+                                  weightDisplay: currentWeightDisplay,
+                                })
+                              }
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 transition ${
+                                activeRoutine?.session_type === "carga_alta"
+                                  ? "border-amber-400/40 bg-amber-400/10 text-amber-300 hover:bg-amber-400/20"
+                                  : "border-zinc-800 bg-zinc-950 text-zinc-300 hover:text-white"
+                              }`}
+                            >
+                              <Flame className="h-3.5 w-3.5 text-amber-400" />
+                              <span>Calent.</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setHistoryExerciseName(displayName)
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-zinc-300 hover:text-white"
+                            >
+                              <History className="h-3.5 w-3.5 text-sky-400" />
+                              <span>Historial</span>
                             </button>
 
                             {!isDone && (
@@ -1368,6 +1553,102 @@ export default function StudentGymPage() {
           unit={unit}
           onClose={() => setPlateCalcWeight(null)}
         />
+      )}
+
+      {/* Warm-up Calculator Modal */}
+      {warmupTarget && (
+        <WarmupCalculatorModal
+          open={Boolean(warmupTarget)}
+          exerciseName={warmupTarget.name}
+          workingWeightDisplay={warmupTarget.weightDisplay}
+          unit={unit}
+          onClose={() => setWarmupTarget(null)}
+        />
+      )}
+
+      {/* Inline Exercise History Modal (last 5 sessions) */}
+      {historyExerciseName && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => setHistoryExerciseName(null)}
+        >
+          <div
+            className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-3xl border border-zinc-800 bg-zinc-950 p-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <History className="h-5 w-5 text-emerald-400 shrink-0" />
+                <div>
+                  <h3 className="text-sm font-bold text-white">
+                    Últimas 5 sesiones
+                  </h3>
+                  <p className="text-xs text-zinc-400">{historyExerciseName}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryExerciseName(null)}
+                className="rounded-lg border border-zinc-800 p-1.5 text-zinc-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {(() => {
+              const hist = getExerciseHistorySessions(
+                logs,
+                historyExerciseName,
+                5
+              );
+              if (hist.length === 0) {
+                return (
+                  <p className="py-6 text-center text-xs text-zinc-500">
+                    Todavía no hay sesiones guardadas de este ejercicio.
+                  </p>
+                );
+              }
+              return (
+                <div className="space-y-3">
+                  {hist.map((session) => (
+                    <div
+                      key={session.dateIso}
+                      className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-white">
+                          {session.dateLabel}
+                        </span>
+                        <span className="rounded-md bg-amber-400/15 border border-amber-400/40 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                          Máx: {formatWeight(session.maxWeightKg, unit)}
+                        </span>
+                      </div>
+                      <div className="space-y-1">
+                        {session.sets.map((s, idx) => (
+                          <div
+                            key={idx}
+                            className="flex items-center justify-between text-xs text-zinc-300"
+                          >
+                            <span className="text-zinc-500">Vuelta {s.round}</span>
+                            <span className="font-semibold text-white">
+                              {formatWeight(s.weightKg, unit)} × {s.reps} reps
+                              {s.rpe ? ` · RPE ${s.rpe}` : ""}
+                            </span>
+                          </div>
+                        ))}
+                        {session.sets.find((s) => s.notes)?.notes && (
+                          <p className="pt-1 text-[11px] italic text-zinc-400">
+                            “{session.sets.find((s) => s.notes)?.notes}”
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
+          </div>
+        </div>
       )}
 
       {/* Exercise Photo / GIF Modal */}

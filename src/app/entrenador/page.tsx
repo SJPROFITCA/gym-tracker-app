@@ -668,10 +668,12 @@ export default function TrainerDashboardPage() {
           </div>
         ) : activeTab === "analytics" ? (
           <StudentAnalyticsPanel
+            studentId={selectedStudentId}
             logs={logs}
             healthMetrics={healthMetrics}
             weightUnit={unit}
             catalog={catalog}
+            canEditBodyProgress={selectedStudentId === profile.id}
           />
         ) : (
           <div className="space-y-4">
