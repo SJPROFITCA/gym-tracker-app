@@ -59,9 +59,18 @@ export default function LoginPage() {
           return;
         }
       } else {
+        const rawIdentifier = email.trim().toLowerCase();
+        const isTestAlias =
+          rawIdentifier === "entrenador" || rawIdentifier === "alumno";
+        const resolvedEmail = isTestAlias
+          ? `${rawIdentifier}@gymtracker.app`
+          : email.trim();
+        const resolvedPassword =
+          isTestAlias && password.trim() === "admin" ? "admin123" : password;
+
         const { error: signInErr } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
+          email: resolvedEmail,
+          password: resolvedPassword,
         });
         if (signInErr) throw signInErr;
       }
@@ -183,17 +192,24 @@ export default function LoginPage() {
 
             <div>
               <label className="mb-1.5 block text-xs font-medium text-zinc-300">
-                Correo electrónico
+                {mode === "login"
+                  ? "Usuario o correo electrónico"
+                  : "Correo electrónico"}
               </label>
               <div className="relative">
                 <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
                 <input
                   required
-                  type="email"
-                  autoComplete="email"
+                  type={mode === "login" ? "text" : "email"}
+                  autoComplete="username"
+                  autoCapitalize="none"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="tu@correo.com"
+                  placeholder={
+                    mode === "login"
+                      ? "entrenador, alumno o tu@correo.com"
+                      : "tu@correo.com"
+                  }
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950 pl-10 pr-3.5 py-3 text-sm text-white outline-none focus:border-emerald-500"
                 />
               </div>
@@ -207,14 +223,18 @@ export default function LoginPage() {
                 <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
                 <input
                   required
-                  minLength={6}
+                  minLength={mode === "signup" ? 6 : 1}
                   type="password"
                   autoComplete={
                     mode === "login" ? "current-password" : "new-password"
                   }
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Mínimo 6 caracteres"
+                  placeholder={
+                    mode === "login"
+                      ? "Contraseña (ej: admin)"
+                      : "Mínimo 6 caracteres"
+                  }
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950 pl-10 pr-3.5 py-3 text-sm text-white outline-none focus:border-emerald-500"
                 />
               </div>
