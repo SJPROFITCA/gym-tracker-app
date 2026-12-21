@@ -1,0 +1,136 @@
+export type UserRole = "entrenador" | "alumno";
+
+export type SessionType = "carga_alta" | "carga_baja" | "tecnica";
+
+export type MuscleGroup =
+  | "pecho"
+  | "espalda"
+  | "piernas"
+  | "gluteos"
+  | "hombros"
+  | "biceps"
+  | "triceps"
+  | "core"
+  | "pantorrillas"
+  | "antebrazos";
+
+export type EquipmentType =
+  | "barra"
+  | "mancuernas"
+  | "polea"
+  | "maquina"
+  | "barra_z"
+  | "banco"
+  | "peso_corporal"
+  | "otro";
+
+export type HealthMetricSource =
+  | "apple_health"
+  | "health_auto_export"
+  | "healthkit_ios"
+  | "manual";
+
+export interface Profile {
+  id: string;
+  email: string | null;
+  full_name: string;
+  avatar_url: string | null;
+  role: UserRole;
+  trainer_id: string | null;
+  health_sync_token: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExerciseCatalogItem {
+  id: string;
+  slug: string | null;
+  name: string;
+  muscle_group: MuscleGroup;
+  equipment: EquipmentType;
+  uses_bench: boolean;
+  secondary_muscles: string[];
+  instructions: string | null;
+  image_start_url: string | null;
+  image_end_url: string | null;
+  gif_url: string | null;
+  video_url: string | null;
+  is_custom: boolean;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Routine {
+  id: string;
+  student_id: string;
+  trainer_id: string | null;
+  title: string;
+  day_number: number | null;
+  session_type: SessionType;
+  notes: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RoutineBlock {
+  id: string;
+  routine_id: string;
+  name: string;
+  order_index: number;
+  rounds: number;
+  rest_seconds: number | null;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface BlockExercise {
+  id: string;
+  block_id: string;
+  exercise_id: string | null;
+  exercise_name: string;
+  muscle_group: string | null;
+  order_index: number;
+  target_reps: number;
+  suggested_weight_kg: number | null;
+  notes: string | null;
+  created_at: string;
+  exercise?: ExerciseCatalogItem | null;
+}
+
+export interface WorkoutLog {
+  id: string;
+  student_id: string;
+  routine_id: string | null;
+  block_id: string | null;
+  block_exercise_id: string | null;
+  exercise_id: string | null;
+  exercise_name: string;
+  session_type: SessionType | null;
+  workout_session_id: string;
+  round_number: number;
+  weight_kg: number;
+  reps_completed: number;
+  rpe: number | null;
+  completed: boolean;
+  notes: string | null;
+  performed_at: string;
+}
+
+export interface HealthMetric {
+  id: string;
+  student_id: string;
+  measured_at: string;
+  source: HealthMetricSource;
+  weight_kg: number | null;
+  body_fat_pct: number | null;
+  muscle_mass_kg: number | null;
+  bmi: number | null;
+  resting_heart_rate: number | null;
+  active_energy_kcal: number | null;
+  steps: number | null;
+  sleep_hours: number | null;
+  raw_payload: Record<string, unknown> | null;
+  created_at: string;
+}
