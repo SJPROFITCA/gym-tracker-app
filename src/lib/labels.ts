@@ -44,6 +44,7 @@ export const EQUIPMENT_LABELS: Record<EquipmentType, string> = {
   polea: "Polea",
   maquina: "Máquina",
   banco: "Banco",
+  kettlebell: "Kettlebell (Pesa rusa)",
   peso_corporal: "Peso corporal",
   otro: "Otro",
 };
@@ -68,6 +69,7 @@ export const EQUIPMENT_TYPES: EquipmentType[] = [
   "polea",
   "maquina",
   "banco",
+  "kettlebell",
   "peso_corporal",
   "otro",
 ];

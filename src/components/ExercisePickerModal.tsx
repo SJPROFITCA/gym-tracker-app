@@ -169,7 +169,7 @@ export function ExercisePickerModal({
                 ? "Sube foto inicio/fin o GIF animado a Supabase Storage"
                 : previewItem
                   ? `${MUSCLE_GROUP_LABELS[previewItem.muscle_group]} · ${EQUIPMENT_LABELS[previewItem.equipment]}`
-                  : "Barras, mancuernas, bancos, poleas y máquinas comunes"}
+                  : "Barras, mancuernas, kettlebells, bancos, poleas y máquinas"}
             </p>
           </div>
           <button
@@ -451,6 +451,7 @@ export function ExercisePickerModal({
                       ["mancuernas", "Mancuernas"],
                       ["barra", "Barra"],
                       ["barra_z", "Barra Z"],
+                      ["kettlebell", "Kettlebell"],
                       ["polea", "Polea"],
                       ["maquina", "Máquina"],
                       ["con_banco", "Con banco"],

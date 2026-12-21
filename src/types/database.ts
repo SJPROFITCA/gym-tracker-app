@@ -25,6 +25,7 @@ export type EquipmentType =
   | "maquina"
   | "barra_z"
   | "banco"
+  | "kettlebell"
   | "peso_corporal"
   | "otro";
 
