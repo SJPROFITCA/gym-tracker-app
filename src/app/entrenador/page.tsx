@@ -101,6 +101,9 @@ export default function TrainerDashboardPage() {
   } = useProfile();
 
   const [students, setStudents] = useState<Profile[]>([]);
+  const [studentRoutineCounts, setStudentRoutineCounts] = useState<
+    Record<string, number>
+  >({});
   const [selectedStudentId, setSelectedStudentId] = useState<string>("");
   const [catalog, setCatalog] = useState<ExerciseCatalogItem[]>([]);
   const [routines, setRoutines] = useState<RoutineWithBlocks[]>([]);
@@ -192,6 +195,7 @@ export default function TrainerDashboardPage() {
       { data: studentsData },
       { data: catalogData },
       { data: templatesData },
+      { data: studentRoutinesSummary },
     ] = await Promise.all([
       supabase
         .from("profiles")
@@ -213,10 +217,21 @@ export default function TrainerDashboardPage() {
         .order("template_group", { ascending: true })
         .order("day_number", { ascending: true })
         .order("created_at", { ascending: true }),
+      supabase
+        .from("routines")
+        .select("student_id")
+        .eq("trainer_id", profile.id)
+        .eq("is_template", false),
     ]);
 
     const list = (studentsData as Profile[]) || [];
+    const counts: Record<string, number> = {};
+    for (const row of (studentRoutinesSummary as { student_id: string }[]) ||
+      []) {
+      counts[row.student_id] = (counts[row.student_id] || 0) + 1;
+    }
     setStudents(list);
+    setStudentRoutineCounts(counts);
     setCatalog((catalogData as ExerciseCatalogItem[]) || []);
     setTemplates(normalizeRoutines(templatesData as RoutineWithBlocks[] | null));
 
@@ -1033,27 +1048,61 @@ export default function TrainerDashboardPage() {
             </div>
           </div>
 
-          {/* Student pills */}
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            {allTargets.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => {
-                  setSelectedStudentId(t.id);
-                  setExpandedRoutineId(null);
-                  if (activeTab === "templates") setActiveTab("routines");
-                }}
-                className={`shrink-0 rounded-xl border px-3.5 py-2 text-left transition ${
-                  selectedStudentId === t.id && activeTab !== "templates"
-                    ? "border-emerald-500 bg-emerald-500/15 text-white"
-                    : "border-zinc-800 bg-zinc-950/70 text-zinc-400 hover:border-zinc-700"
-                }`}
-              >
-                <p className="text-xs font-semibold">{t.label}</p>
-                <p className="text-[10px] text-zinc-400">{t.sub}</p>
-              </button>
-            ))}
+          {/* Student grid selector */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-[11px] text-zinc-400">
+              <span className="font-semibold uppercase tracking-wide text-zinc-300">
+                Lista de alumnos ({students.length}) — toca un nombre para llenar o editar su rutina
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {allTargets.map((t) => {
+                const isSelected =
+                  selectedStudentId === t.id && activeTab !== "templates";
+                const daysCount = studentRoutineCounts[t.id] || 0;
+                const initial = (t.label.trim()[0] || "A").toUpperCase();
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedStudentId(t.id);
+                      setExpandedRoutineId(null);
+                      if (activeTab === "templates") setActiveTab("routines");
+                    }}
+                    className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition ${
+                      isSelected
+                        ? "border-emerald-500 bg-emerald-500/15 text-white shadow-[0_0_16px_rgba(0,123,255,0.2)]"
+                        : "border-zinc-800 bg-zinc-950/75 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-900/70"
+                    }`}
+                  >
+                    <div
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-black ${
+                        isSelected
+                          ? "bg-emerald-500 text-white"
+                          : "border border-zinc-800 bg-zinc-900 text-amber-300"
+                      }`}
+                    >
+                      {initial}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-bold text-white">
+                        {t.label}
+                      </p>
+                      <p
+                        className={`text-[10px] font-semibold ${
+                          daysCount > 0 ? "text-emerald-300" : "text-zinc-500"
+                        }`}
+                      >
+                        {daysCount === 0
+                          ? "Sin días aún"
+                          : `${daysCount} día${daysCount === 1 ? "" : "s"}`}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Per-student history visibility control (10 days vs Full) */}

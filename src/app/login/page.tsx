@@ -37,12 +37,24 @@ export default function LoginPage() {
       const supabase = createClient();
 
       if (mode === "signup") {
+        const cleanRaw = email.trim();
+        const normalizedSlug = cleanRaw
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .replace(/[^a-z0-9]/g, "");
+        const resolvedSignupEmail = cleanRaw.includes("@")
+          ? cleanRaw.toLowerCase()
+          : `${normalizedSlug}@gymtracker.app`;
+        const resolvedSignupPassword =
+          password.trim() === "1234" ? "123456" : password;
+
         const { data, error: signUpErr } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
+          email: resolvedSignupEmail,
+          password: resolvedSignupPassword,
           options: {
             data: {
-              full_name: fullName.trim(),
+              full_name: fullName.trim() || cleanRaw.toUpperCase(),
               ...(invitedByTrainerId
                 ? { invited_by_trainer_id: invitedByTrainerId }
                 : {}),
@@ -59,14 +71,24 @@ export default function LoginPage() {
           return;
         }
       } else {
-        const rawIdentifier = email.trim().toLowerCase();
-        const isTestAlias =
-          rawIdentifier === "entrenador" || rawIdentifier === "alumno";
-        const resolvedEmail = isTestAlias
-          ? `${rawIdentifier}@gymtracker.app`
-          : email.trim();
+        const rawTrimmed = email.trim();
+        const normalizedId = rawTrimmed
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "");
+        const isNameLogin = !rawTrimmed.includes("@");
+        const isLegacyTestAlias =
+          normalizedId === "entrenador" || normalizedId === "alumno";
+        const resolvedEmail = isNameLogin
+          ? `${normalizedId.replace(/\s+/g, "")}@gymtracker.app`
+          : rawTrimmed.toLowerCase();
+        const trimmedPw = password.trim();
         const resolvedPassword =
-          isTestAlias && password.trim() === "admin" ? "admin123" : password;
+          trimmedPw === "1234"
+            ? "123456"
+            : isLegacyTestAlias && trimmedPw === "admin"
+              ? "admin123"
+              : password;
 
         const { error: signInErr } = await supabase.auth.signInWithPassword({
           email: resolvedEmail,
@@ -193,22 +215,22 @@ export default function LoginPage() {
             <div>
               <label className="mb-1.5 block text-xs font-medium text-zinc-300">
                 {mode === "login"
-                  ? "Usuario o correo electrónico"
-                  : "Correo electrónico"}
+                  ? "Nombre de usuario o correo (mayúscula o minúscula)"
+                  : "Nombre de usuario o correo electrónico"}
               </label>
               <div className="relative">
                 <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
                 <input
                   required
-                  type={mode === "login" ? "text" : "email"}
+                  type="text"
                   autoComplete="username"
                   autoCapitalize="none"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder={
                     mode === "login"
-                      ? "entrenador, alumno o tu@correo.com"
-                      : "tu@correo.com"
+                      ? "Ej: RUBEN, MANUEL, ANDRES, DANIELA..."
+                      : "Ej: tu@correo.com"
                   }
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950 pl-10 pr-3.5 py-3 text-sm text-white outline-none focus:border-emerald-500"
                 />
@@ -217,13 +239,13 @@ export default function LoginPage() {
 
             <div>
               <label className="mb-1.5 block text-xs font-medium text-zinc-300">
-                Contraseña
+                Clave / Contraseña
               </label>
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
                 <input
                   required
-                  minLength={mode === "signup" ? 6 : 1}
+                  minLength={mode === "signup" ? 4 : 1}
                   type="password"
                   autoComplete={
                     mode === "login" ? "current-password" : "new-password"
@@ -232,8 +254,8 @@ export default function LoginPage() {
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={
                     mode === "login"
-                      ? "Contraseña (ej: admin)"
-                      : "Mínimo 6 caracteres"
+                      ? "Clave (ej: 1234)"
+                      : "Mínimo 4 dígitos (ej: 1234)"
                   }
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950 pl-10 pr-3.5 py-3 text-sm text-white outline-none focus:border-emerald-500"
                 />
