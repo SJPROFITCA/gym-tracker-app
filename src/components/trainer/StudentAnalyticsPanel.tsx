@@ -5,10 +5,14 @@ import {
   Activity,
   AlertTriangle,
   CalendarDays,
+  ChevronDown,
+  ChevronUp,
   Flame,
   HeartPulse,
+  History,
   MessageSquare,
   Scale,
+  Search,
   TrendingUp,
   Trophy,
 } from "lucide-react";
@@ -56,6 +60,12 @@ export function StudentAnalyticsPanel({
   }, [logs]);
 
   const [selectedExercise, setSelectedExercise] = useState<string>("");
+  const [historyQuery, setHistoryQuery] = useState<string>("");
+  const [expandedSessionKey, setExpandedSessionKey] = useState<string | null>(
+    null
+  );
+  const [visibleSessionsCount, setVisibleSessionsCount] = useState<number>(8);
+
   const activeExercise =
     selectedExercise && exerciseNames.includes(selectedExercise)
       ? selectedExercise
@@ -241,6 +251,95 @@ export function StudentAnalyticsPanel({
   );
 
   const alerts = useMemo(() => detectTrainerAlerts(logs), [logs]);
+
+  // Full chronological session history grouped by workout_session_id (or date)
+  const sessionHistory = useMemo(() => {
+    const groups = new Map<
+      string,
+      {
+        key: string;
+        dateIso: string;
+        dateLabel: string;
+        sessionType: SessionType | null;
+        totalSets: number;
+        totalVolumeKg: number;
+        exercises: Map<
+          string,
+          {
+            name: string;
+            sets: { round: number; weightKg: number; reps: number; rpe: number | null; notes: string | null }[];
+          }
+        >;
+      }
+    >();
+
+    const completedLogs = [...logs]
+      .filter((l) => l.completed)
+      .sort(
+        (a, b) =>
+          new Date(b.performed_at).getTime() - new Date(a.performed_at).getTime()
+      );
+
+    for (const l of completedLogs) {
+      const dayKey = l.performed_at.slice(0, 10);
+      const key = l.workout_session_id ? `${dayKey}_${l.workout_session_id}` : dayKey;
+      let g = groups.get(key);
+      if (!g) {
+        const d = new Date(l.performed_at);
+        g = {
+          key,
+          dateIso: l.performed_at,
+          dateLabel: d.toLocaleDateString("es-ES", {
+            weekday: "short",
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+          }),
+          sessionType: l.session_type,
+          totalSets: 0,
+          totalVolumeKg: 0,
+          exercises: new Map(),
+        };
+        groups.set(key, g);
+      }
+
+      const w = Number(l.weight_kg) || 0;
+      const r = Number(l.reps_completed) || 0;
+      g.totalSets += 1;
+      g.totalVolumeKg += w * r;
+      if (!g.sessionType && l.session_type) g.sessionType = l.session_type;
+
+      let exBucket = g.exercises.get(l.exercise_name);
+      if (!exBucket) {
+        exBucket = { name: l.exercise_name, sets: [] };
+        g.exercises.set(l.exercise_name, exBucket);
+      }
+      exBucket.sets.push({
+        round: l.round_number,
+        weightKg: w,
+        reps: r,
+        rpe: l.rpe,
+        notes: l.notes,
+      });
+    }
+
+    const q = historyQuery.trim().toLowerCase();
+    return Array.from(groups.values())
+      .map((g) => ({
+        ...g,
+        exerciseList: Array.from(g.exercises.values()).map((ex) => ({
+          ...ex,
+          sets: ex.sets.sort((a, b) => a.round - b.round),
+        })),
+      }))
+      .filter((g) => {
+        if (!q) return true;
+        return (
+          g.dateLabel.toLowerCase().includes(q) ||
+          g.exerciseList.some((ex) => ex.name.toLowerCase().includes(q))
+        );
+      });
+  }, [logs, historyQuery]);
 
   const setsByMuscleObj = useMemo(() => {
     const obj: Partial<Record<MuscleGroup, number>> = {};
@@ -581,6 +680,151 @@ export function StudentAnalyticsPanel({
             />
           </div>
         </div>
+      </section>
+
+      {/* Historial completo de sesiones */}
+      <section className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <History className="h-5 w-5 text-emerald-400" />
+            <div>
+              <h3 className="text-sm font-bold text-white">
+                Historial de entrenamientos ({sessionHistory.length})
+              </h3>
+              <p className="text-xs text-zinc-400">
+                Toca cualquier sesión para revisar cada ejercicio, peso, reps y
+                notas guardadas
+              </p>
+            </div>
+          </div>
+
+          <div className="relative w-full sm:w-56">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+            <input
+              type="text"
+              value={historyQuery}
+              onChange={(e) => setHistoryQuery(e.target.value)}
+              placeholder="Filtrar por ejercicio o fecha..."
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 pl-8 pr-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+            />
+          </div>
+        </div>
+
+        {sessionHistory.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-zinc-800 py-8 text-center text-xs text-zinc-500">
+            {historyQuery
+              ? "No encontramos sesiones con ese filtro."
+              : "Todavía no hay sesiones registradas en el historial."}
+          </p>
+        ) : (
+          <div className="space-y-2.5">
+            {sessionHistory.slice(0, visibleSessionsCount).map((session) => {
+              const isOpen = expandedSessionKey === session.key;
+              const meta = session.sessionType
+                ? SESSION_TYPE_META[session.sessionType]
+                : null;
+              return (
+                <div
+                  key={session.key}
+                  className="overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950/70"
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedSessionKey(isOpen ? null : session.key)
+                    }
+                    className="flex w-full items-center justify-between gap-3 p-3.5 text-left hover:bg-zinc-900/50 transition"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-bold capitalize text-white">
+                          {session.dateLabel}
+                        </span>
+                        {meta && (
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${meta.badgeClass}`}
+                          >
+                            {meta.label}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-zinc-400">
+                        {session.exerciseList.length} ejercicio(s) ·{" "}
+                        {session.totalSets} serie(s) · Volumen:{" "}
+                        <strong className="text-amber-300">
+                          {Math.round(
+                            kgToDisplay(session.totalVolumeKg, weightUnit)
+                          )}{" "}
+                          {weightUnit}
+                        </strong>
+                      </p>
+                    </div>
+
+                    <div className="shrink-0 text-zinc-400">
+                      {isOpen ? (
+                        <ChevronUp className="h-4 w-4" />
+                      ) : (
+                        <ChevronDown className="h-4 w-4" />
+                      )}
+                    </div>
+                  </button>
+
+                  {isOpen && (
+                    <div className="border-t border-zinc-800 bg-zinc-900/40 p-3.5 space-y-3">
+                      {session.exerciseList.map((ex) => (
+                        <div
+                          key={ex.name}
+                          className="rounded-xl border border-zinc-800/80 bg-zinc-950/80 p-3 space-y-1.5"
+                        >
+                          <p className="text-xs font-bold text-white">
+                            {ex.name}
+                          </p>
+                          <div className="space-y-1">
+                            {ex.sets.map((s, i) => (
+                              <div
+                                key={i}
+                                className="flex items-center justify-between text-xs text-zinc-300"
+                              >
+                                <span className="text-zinc-500">
+                                  Vuelta {s.round}
+                                </span>
+                                <span className="font-semibold text-white">
+                                  {formatWeight(s.weightKg, weightUnit)} ×{" "}
+                                  {s.reps} reps
+                                  {s.rpe ? (
+                                    <span className="ml-1.5 text-amber-300">
+                                      · RPE {s.rpe}
+                                    </span>
+                                  ) : null}
+                                </span>
+                              </div>
+                            ))}
+                            {ex.sets.find((s) => s.notes)?.notes && (
+                              <p className="pt-1 text-[11px] italic text-zinc-400">
+                                “{ex.sets.find((s) => s.notes)?.notes}”
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            {sessionHistory.length > visibleSessionsCount && (
+              <button
+                type="button"
+                onClick={() => setVisibleSessionsCount((c) => c + 10)}
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-950 py-2.5 text-xs font-semibold text-zinc-300 hover:text-white"
+              >
+                Ver más sesiones ({sessionHistory.length - visibleSessionsCount}{" "}
+                restantes)
+              </button>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Fotos de progreso privadas (Antes / Después) + Medidas corporales */}

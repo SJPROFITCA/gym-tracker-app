@@ -283,12 +283,31 @@ export default function StudentGymPage() {
 
       const initialWeights: Record<string, number> = {};
       const initialReps: Record<string, number> = {};
+      const latestByExIdOrName = new Map<string, number>();
+      for (const l of ((logsData as WorkoutLog[]) || []).filter((x) => x.completed)) {
+        if (l.exercise_id && !latestByExIdOrName.has(`id:${l.exercise_id}`)) {
+          latestByExIdOrName.set(`id:${l.exercise_id}`, Number(l.weight_kg) || 0);
+        }
+        const nk = `name:${l.exercise_name.toLowerCase()}`;
+        if (!latestByExIdOrName.has(nk)) {
+          latestByExIdOrName.set(nk, Number(l.weight_kg) || 0);
+        }
+      }
+
       for (const r of normalized) {
         for (const b of r.routine_blocks) {
           for (const ex of b.block_exercises) {
+            const byRealExercise =
+              (ex.exercise_id
+                ? latestByExIdOrName.get(`id:${ex.exercise_id}`)
+                : undefined) ??
+              latestByExIdOrName.get(`name:${ex.exercise_name.toLowerCase()}`);
             const last = latestMap[ex.id];
             initialWeights[ex.id] =
-              last?.last_weight_kg ?? ex.suggested_weight_kg ?? 0;
+              byRealExercise ??
+              last?.last_weight_kg ??
+              ex.suggested_weight_kg ??
+              0;
             initialReps[ex.id] = ex.target_reps;
           }
         }
@@ -330,6 +349,53 @@ export default function StudentGymPage() {
     activeRoutine?.routine_blocks[activeBlockIdx] ||
     activeRoutine?.routine_blocks[0] ||
     null;
+
+  // Latest real weight per exercise (by exercise_id & exercise_name) so varying an exercise
+  // automatically loads THAT exercise's own last lifted weight!
+  const latestByExerciseKey = useMemo(() => {
+    const map = new Map<
+      string,
+      { weightKg: number; reps: number; performedAt: string }
+    >();
+    const sorted = [...logs]
+      .filter((l) => l.completed)
+      .sort(
+        (a, b) =>
+          new Date(b.performed_at).getTime() - new Date(a.performed_at).getTime()
+      );
+    for (const l of sorted) {
+      const entry = {
+        weightKg: Number(l.weight_kg) || 0,
+        reps: l.reps_completed,
+        performedAt: l.performed_at,
+      };
+      if (l.exercise_id && !map.has(`id:${l.exercise_id}`)) {
+        map.set(`id:${l.exercise_id}`, entry);
+      }
+      const nameKey = `name:${l.exercise_name.toLowerCase()}`;
+      if (!map.has(nameKey)) {
+        map.set(nameKey, entry);
+      }
+    }
+    return map;
+  }, [logs]);
+
+  function getLastKnownWeightKg(
+    exerciseId: string | null | undefined,
+    exerciseName: string,
+    blockExerciseId?: string
+  ): number | null {
+    if (exerciseId) {
+      const byId = latestByExerciseKey.get(`id:${exerciseId}`);
+      if (byId) return byId.weightKg;
+    }
+    const byName = latestByExerciseKey.get(`name:${exerciseName.toLowerCase()}`);
+    if (byName) return byName.weightKg;
+    if (blockExerciseId && latestWeights[blockExerciseId]) {
+      return latestWeights[blockExerciseId].last_weight_kg;
+    }
+    return null;
+  }
 
   // Historical bests by exercise name for PR detection
   const historicalBests = useMemo(() => {
@@ -1045,7 +1111,11 @@ export default function StudentGymPage() {
                     const displayName = swapped
                       ? swapped.name
                       : ex.exercise_name;
-                    const last = latestWeights[ex.id];
+                    const lastWeightForActive = getLastKnownWeightKg(
+                      swapped ? swapped.id : ex.exercise_id,
+                      displayName,
+                      swapped ? undefined : ex.id
+                    );
                     const currentWeightDisplay = kgToDisplay(
                       weightsKg[ex.id] ?? 0,
                       unit
@@ -1112,14 +1182,14 @@ export default function StudentGymPage() {
                               <span className="rounded-md bg-zinc-800 px-2 py-0.5 font-semibold text-emerald-300">
                                 Obj: {ex.target_reps} reps
                               </span>
-                              {last ? (
+                              {lastWeightForActive !== null ? (
                                 <span className="text-zinc-400">
                                   Última:{" "}
                                   <strong className="text-zinc-200">
-                                    {formatWeight(last.last_weight_kg, unit)}
+                                    {formatWeight(lastWeightForActive, unit)}
                                   </strong>
                                 </span>
-                              ) : ex.suggested_weight_kg != null ? (
+                              ) : !swapped && ex.suggested_weight_kg != null ? (
                                 <span className="text-zinc-400">
                                   Sugerido:{" "}
                                   <strong className="text-zinc-200">
@@ -1507,11 +1577,23 @@ export default function StudentGymPage() {
                 <button
                   type="button"
                   onClick={() => {
+                    const origLast =
+                      getLastKnownWeightKg(
+                        swapTargetEx.exercise_id,
+                        swapTargetEx.exercise_name,
+                        swapTargetEx.id
+                      ) ??
+                      swapTargetEx.suggested_weight_kg ??
+                      0;
                     setSwappedExercises((prev) => {
                       const next = { ...prev };
                       delete next[swapTargetEx.id];
                       return next;
                     });
+                    setWeightsKg((prev) => ({
+                      ...prev,
+                      [swapTargetEx.id]: origLast,
+                    }));
                     setSwapTargetEx(null);
                   }}
                   className="w-full rounded-xl border border-amber-500/40 bg-amber-500/10 py-2 text-xs font-semibold text-amber-200"
@@ -1520,7 +1602,12 @@ export default function StudentGymPage() {
                 </button>
               )}
 
-              {swapCandidates.map((variant) => (
+              {swapCandidates.map((variant) => {
+                const variantLastKg = getLastKnownWeightKg(
+                  variant.exercise.id,
+                  variant.exercise.name
+                );
+                return (
                 <button
                   key={variant.exercise.id}
                   type="button"
@@ -1528,6 +1615,10 @@ export default function StudentGymPage() {
                     setSwappedExercises((prev) => ({
                       ...prev,
                       [swapTargetEx.id]: variant.exercise,
+                    }));
+                    setWeightsKg((prev) => ({
+                      ...prev,
+                      [swapTargetEx.id]: variantLastKg ?? 0,
                     }));
                     setSwapTargetEx(null);
                   }}
@@ -1562,10 +1653,16 @@ export default function StudentGymPage() {
                       <span className="rounded-md bg-zinc-950 border border-zinc-800 px-2 py-0.5 text-zinc-400">
                         {EQUIPMENT_LABELS[variant.exercise.equipment]}
                       </span>
+                      {variantLastKg !== null && (
+                        <span className="rounded-md bg-emerald-500/15 border border-emerald-500/40 px-2 py-0.5 font-semibold text-emerald-300">
+                          Último: {formatWeight(variantLastKg, unit)}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </button>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
