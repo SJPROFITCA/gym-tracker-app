@@ -393,7 +393,7 @@ export function StudentAnalyticsPanel({
         <SimpleLineChart
           points={exerciseChartPoints}
           unit={weightUnit}
-          lineColor="#FFD100"
+          lineColor="#007BFF"
           emptyMessage="Aún no hay entrenamientos registrados para graficar evolución de cargas."
         />
 
@@ -511,7 +511,7 @@ export function StudentAnalyticsPanel({
             <SimpleLineChart
               points={weightPoints}
               unit={weightUnit}
-              lineColor="#38bdf8"
+              lineColor="#007BFF"
               emptyMessage="Sin registros de peso corporal todavía."
             />
           </div>
@@ -522,7 +522,7 @@ export function StudentAnalyticsPanel({
             <SimpleLineChart
               points={bodyFatPoints}
               unit="%"
-              lineColor="#f59e0b"
+              lineColor="#FFD100"
               emptyMessage="Sin registros de % grasa todavía."
             />
           </div>

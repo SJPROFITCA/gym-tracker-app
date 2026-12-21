@@ -218,7 +218,7 @@ export function ExercisePickerModal({
                       onSelect(previewItem);
                       setPreviewItem(null);
                     }}
-                    className="flex-1 rounded-xl bg-emerald-500 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-emerald-400"
+                    className="flex-1 rounded-xl bg-emerald-500 py-2.5 text-sm font-semibold text-white hover:bg-emerald-400"
                   >
                     Agregar al bloque
                   </button>
@@ -383,7 +383,7 @@ export function ExercisePickerModal({
                 <button
                   type="submit"
                   disabled={savingCustom}
-                  className="flex-1 rounded-xl bg-emerald-500 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-60"
+                  className="flex-1 rounded-xl bg-emerald-500 py-2.5 text-sm font-semibold text-white hover:bg-emerald-400 disabled:opacity-60"
                 >
                   {savingCustom ? "Subiendo y guardando..." : "Guardar ejercicio"}
                 </button>
@@ -537,7 +537,7 @@ export function ExercisePickerModal({
                           <button
                             type="button"
                             onClick={() => onSelect(item)}
-                            className="rounded-xl bg-emerald-500 px-3 py-2 text-xs font-semibold text-zinc-950 hover:bg-emerald-400"
+                            className="rounded-xl bg-emerald-500 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-400"
                           >
                             Elegir
                           </button>

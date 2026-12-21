@@ -17,7 +17,7 @@ interface SimpleLineChartProps {
 export function SimpleLineChart({
   points,
   unit = "kg",
-  lineColor = "#FFD100",
+  lineColor = "#007BFF",
   emptyMessage = "Todavía no hay suficientes registros para graficar.",
 }: SimpleLineChartProps) {
   if (points.length === 0) {
@@ -74,7 +74,7 @@ export function SimpleLineChart({
                 y1={y}
                 x2={width - padX}
                 y2={y}
-                stroke="#163554"
+                stroke="#1c253b"
                 strokeDasharray="3 4"
               />
               <text
@@ -109,7 +109,7 @@ export function SimpleLineChart({
               cy={c.y}
               r="5"
               fill={c.color || lineColor}
-              stroke="#071728"
+              stroke="#07090f"
               strokeWidth="2"
             >
               <title>

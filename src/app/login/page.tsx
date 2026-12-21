@@ -94,7 +94,7 @@ export default function LoginPage() {
     <main className="flex min-h-screen flex-col items-center justify-center bg-zinc-950 px-5 py-10">
       <div className="w-full max-w-md space-y-6">
         <div className="flex flex-col items-center text-center space-y-3">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-500/30 bg-emerald-500/15 text-emerald-400">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-500/40 bg-emerald-500/15 text-amber-400">
             <Dumbbell className="h-7 w-7" />
           </div>
           <div>
@@ -127,7 +127,7 @@ export default function LoginPage() {
               }}
               className={`rounded-lg py-2 font-semibold transition ${
                 mode === "login"
-                  ? "bg-emerald-500 text-zinc-950"
+                  ? "bg-emerald-500 text-white"
                   : "text-zinc-400 hover:text-white"
               }`}
             >
@@ -141,7 +141,7 @@ export default function LoginPage() {
               }}
               className={`rounded-lg py-2 font-semibold transition ${
                 mode === "signup"
-                  ? "bg-emerald-500 text-zinc-950"
+                  ? "bg-emerald-500 text-white"
                   : "text-zinc-400 hover:text-white"
               }`}
             >
@@ -223,7 +223,7 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-sm font-bold text-zinc-950 hover:bg-emerald-400 disabled:opacity-60 transition"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-sm font-bold text-white hover:bg-emerald-400 disabled:opacity-60 transition"
             >
               {loading && <Loader2 className="h-4 w-4 animate-spin" />}
               <span>

@@ -585,7 +585,7 @@ export default function StudentGymPage() {
             onClick={() => setActiveTab("gym")}
             className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 font-semibold transition ${
               activeTab === "gym"
-                ? "bg-emerald-500 text-zinc-950"
+                ? "bg-emerald-500 text-white"
                 : "text-zinc-400 hover:text-white"
             }`}
           >
@@ -597,7 +597,7 @@ export default function StudentGymPage() {
             onClick={() => setActiveTab("progress")}
             className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 font-semibold transition ${
               activeTab === "progress"
-                ? "bg-emerald-500 text-zinc-950"
+                ? "bg-emerald-500 text-white"
                 : "text-zinc-400 hover:text-white"
             }`}
           >
@@ -609,7 +609,7 @@ export default function StudentGymPage() {
             onClick={() => setActiveTab("health")}
             className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 font-semibold transition ${
               activeTab === "health"
-                ? "bg-sky-500 text-zinc-950"
+                ? "bg-sky-500 text-white"
                 : "text-zinc-400 hover:text-white"
             }`}
           >
@@ -736,7 +736,7 @@ export default function StudentGymPage() {
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2">
-                      <p className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                      <p className="text-xs font-bold uppercase tracking-wider text-amber-400">
                         {activeBlock.name} · Vuelta {currentRound} de{" "}
                         {activeBlock.rounds}
                       </p>
@@ -845,7 +845,7 @@ export default function StudentGymPage() {
                           className={`flex items-center justify-center gap-1 rounded-xl border py-2 text-xs font-bold transition ${
                             roundDone
                               ? isCurrent
-                                ? "border-emerald-400 bg-emerald-500 text-zinc-950"
+                                ? "border-emerald-400 bg-emerald-500 text-white"
                                 : "border-emerald-500/50 bg-emerald-500/20 text-emerald-300"
                               : isCurrent
                                 ? "border-sky-400 bg-sky-500/20 text-sky-200"
@@ -867,7 +867,7 @@ export default function StudentGymPage() {
                           type="button"
                           disabled={markingWholeRound}
                           onClick={handleMarkWholeRoundDone}
-                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-60 transition"
+                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-400/15 px-3 py-2 text-xs font-bold text-amber-300 hover:bg-amber-400/25 disabled:opacity-60 transition"
                         >
                           {markingWholeRound ? (
                             <Loader2 className="h-4 w-4 animate-spin" />
@@ -1010,8 +1010,8 @@ export default function StudentGymPage() {
                             aria-label={`Completar ${displayName}`}
                             className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border-2 font-bold transition active:scale-95 ${
                               isDone
-                                ? "border-emerald-400 bg-emerald-500 text-zinc-950"
-                                : "border-emerald-500/60 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500 hover:text-zinc-950"
+                                ? "border-emerald-400 bg-emerald-500 text-white"
+                                : "border-emerald-500/60 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500 hover:text-white"
                             }`}
                           >
                             {isSaving ? (
@@ -1267,7 +1267,7 @@ export default function StudentGymPage() {
                   setShowSummary(false);
                   setActiveTab("progress");
                 }}
-                className="flex-1 rounded-xl bg-emerald-500 py-3 text-xs font-bold text-zinc-950 hover:bg-emerald-400"
+                className="flex-1 rounded-xl bg-emerald-500 py-3 text-xs font-bold text-white hover:bg-emerald-400"
               >
                 Ver Mi Progreso
               </button>

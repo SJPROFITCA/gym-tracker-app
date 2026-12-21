@@ -41,8 +41,8 @@ export default function Home() {
     <main className="flex-1 flex flex-col items-center justify-center px-5 py-12">
       <div className="w-full max-w-3xl space-y-8">
         <header className="space-y-4">
-          <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1.5 text-xs font-medium text-emerald-300">
-            <Dumbbell className="h-3.5 w-3.5" />
+          <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/40 bg-amber-400/10 px-3.5 py-1.5 text-xs font-semibold text-amber-300">
+            <Dumbbell className="h-3.5 w-3.5 text-amber-400" />
             <span>PWA Instalable · 133 ejercicios precargados</span>
           </div>
 
@@ -57,7 +57,7 @@ export default function Home() {
           <div className="pt-2">
             <Link
               href="/login"
-              className="inline-flex items-center gap-2 rounded-2xl bg-emerald-500 px-6 py-3.5 text-sm font-bold text-zinc-950 hover:bg-emerald-400 transition"
+              className="inline-flex items-center gap-2 rounded-2xl bg-emerald-500 px-6 py-3.5 text-sm font-bold text-white hover:bg-emerald-400 transition"
             >
               <span>Iniciar sesión o crear cuenta</span>
               <ArrowRight className="h-4 w-4" />

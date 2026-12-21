@@ -629,7 +629,7 @@ export default function TrainerDashboardPage() {
               onClick={() => setActiveTab("routines")}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 font-semibold transition ${
                 activeTab === "routines"
-                  ? "bg-emerald-500 text-zinc-950"
+                  ? "bg-emerald-500 text-white"
                   : "text-zinc-400 hover:text-white"
               }`}
             >
@@ -641,7 +641,7 @@ export default function TrainerDashboardPage() {
               onClick={() => setActiveTab("analytics")}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 font-semibold transition ${
                 activeTab === "analytics"
-                  ? "bg-emerald-500 text-zinc-950"
+                  ? "bg-emerald-500 text-white"
                   : "text-zinc-400 hover:text-white"
               }`}
             >
@@ -654,7 +654,7 @@ export default function TrainerDashboardPage() {
             <button
               type="button"
               onClick={() => setShowNewRoutine((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-bold text-zinc-950 hover:bg-amber-300 transition"
             >
               <Plus className="h-4 w-4" />
               <span>Nuevo Día</span>
@@ -749,7 +749,7 @@ export default function TrainerDashboardPage() {
                   <button
                     type="submit"
                     disabled={creatingRoutine}
-                    className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400 disabled:opacity-60"
+                    className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-400 disabled:opacity-60"
                   >
                     {creatingRoutine ? "Creando..." : "Crear Día y Bloque 1"}
                   </button>
@@ -787,7 +787,7 @@ export default function TrainerDashboardPage() {
                         }
                         className="flex flex-1 items-center gap-3 text-left min-w-0"
                       >
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-950 text-xs font-bold text-emerald-400">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-400/40 bg-amber-400/10 text-xs font-bold text-amber-300">
                           D{routine.day_number || 1}
                         </div>
                         <div className="min-w-0">
@@ -1217,7 +1217,7 @@ export default function TrainerDashboardPage() {
                 type="button"
                 disabled={cloning}
                 onClick={handleCloneRoutine}
-                className="flex-1 rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-zinc-950 hover:bg-emerald-400 disabled:opacity-60"
+                className="flex-1 rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-white hover:bg-emerald-400 disabled:opacity-60"
               >
                 {cloning ? "Copiando..." : "Copiar rutina"}
               </button>

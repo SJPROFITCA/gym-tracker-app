@@ -311,7 +311,7 @@ export function AppleHealthPanel({ profile, onSaved }: AppleHealthPanelProps) {
         <button
           type="submit"
           disabled={saving}
-          className="rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-bold text-zinc-950 hover:bg-emerald-400 disabled:opacity-60"
+          className="rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-400 disabled:opacity-60"
         >
           {saving ? "Guardando..." : "Guardar registro de hoy"}
         </button>
