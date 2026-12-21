@@ -46,7 +46,7 @@ const KG_PLATES = [
   { weight: 25, colorClass: "bg-rose-500 text-white border-rose-400" },
   { weight: 20, colorClass: "bg-blue-500 text-white border-blue-400" },
   { weight: 15, colorClass: "bg-amber-400 text-zinc-950 border-amber-300" },
-  { weight: 10, colorClass: "bg-emerald-500 text-zinc-950 border-emerald-400" },
+  { weight: 10, colorClass: "bg-green-500 text-zinc-950 border-green-400" },
   { weight: 5, colorClass: "bg-zinc-100 text-zinc-950 border-white" },
   { weight: 2.5, colorClass: "bg-zinc-600 text-white border-zinc-500" },
   { weight: 1.25, colorClass: "bg-zinc-800 text-zinc-200 border-zinc-600" },
@@ -55,7 +55,7 @@ const KG_PLATES = [
 const LB_PLATES = [
   { weight: 45, colorClass: "bg-blue-500 text-white border-blue-400" },
   { weight: 35, colorClass: "bg-amber-400 text-zinc-950 border-amber-300" },
-  { weight: 25, colorClass: "bg-emerald-500 text-zinc-950 border-emerald-400" },
+  { weight: 25, colorClass: "bg-green-500 text-zinc-950 border-green-400" },
   { weight: 10, colorClass: "bg-zinc-100 text-zinc-950 border-white" },
   { weight: 5, colorClass: "bg-zinc-600 text-white border-zinc-500" },
   { weight: 2.5, colorClass: "bg-zinc-800 text-zinc-200 border-zinc-600" },

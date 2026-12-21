@@ -393,7 +393,7 @@ export function StudentAnalyticsPanel({
         <SimpleLineChart
           points={exerciseChartPoints}
           unit={weightUnit}
-          lineColor="#10b981"
+          lineColor="#FFD100"
           emptyMessage="Aún no hay entrenamientos registrados para graficar evolución de cargas."
         />
 

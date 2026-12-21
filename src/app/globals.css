@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 :root {
-  --background: #09090b;
-  --foreground: #f4f4f5;
+  --background: #071728;
+  --foreground: #f4f7fb;
 }
 
 @theme inline {
@@ -10,6 +10,27 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+
+  /* Paleta Navy Profundo (#071728 / #0B2239) */
+  --color-zinc-950: #071728;
+  --color-zinc-900: #0b2239;
+  --color-zinc-800: #163554;
+  --color-zinc-700: #23496e;
+  --color-zinc-600: #3c6288;
+  --color-zinc-500: #7291b0;
+  --color-zinc-400: #9cb5cf;
+  --color-zinc-300: #c7d7e8;
+  --color-zinc-200: #e2ecf5;
+  --color-zinc-100: #f4f7fb;
+
+  /* Acento Amarillo Oro (#FFD100) */
+  --color-emerald-950: #2b2300;
+  --color-emerald-900: #4d3f00;
+  --color-emerald-600: #e0b800;
+  --color-emerald-500: #ffd100;
+  --color-emerald-400: #ffdd33;
+  --color-emerald-300: #ffe666;
+  --color-emerald-200: #fff2a6;
 }
 
 body {
