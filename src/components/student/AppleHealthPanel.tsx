@@ -10,6 +10,7 @@ import {
   Smartphone,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { displayToKg } from "@/lib/units";
 import {
   parseHealthAutoExportPayload,
   parseHealthCsv,
@@ -65,13 +66,17 @@ export function AppleHealthPanel({ profile, onSaved }: AppleHealthPanelProps) {
       const numOrNull = (v: string) =>
         v.trim() === "" ? null : Number(v.replace(",", "."));
 
+      const unit = profile.weight_unit || "kg";
+      const rawWeight = numOrNull(weight);
+      const rawMuscle = numOrNull(muscleMass);
+
       const payload = {
         student_id: profile.id,
         measured_at: new Date(`${measuredDate}T12:00:00.000Z`).toISOString(),
         source: "manual" as const,
-        weight_kg: numOrNull(weight),
+        weight_kg: rawWeight !== null ? displayToKg(rawWeight, unit) : null,
         body_fat_pct: numOrNull(bodyFat),
-        muscle_mass_kg: numOrNull(muscleMass),
+        muscle_mass_kg: rawMuscle !== null ? displayToKg(rawMuscle, unit) : null,
         resting_heart_rate:
           numOrNull(rhr) !== null ? Math.round(numOrNull(rhr)!) : null,
         steps: numOrNull(steps) !== null ? Math.round(numOrNull(steps)!) : null,
@@ -217,12 +222,12 @@ export function AppleHealthPanel({ profile, onSaved }: AppleHealthPanelProps) {
           </div>
           <div>
             <label className="mb-1 block text-[11px] text-zinc-400">
-              Peso (kg)
+              Peso ({profile.weight_unit})
             </label>
             <input
               type="number"
               step="0.1"
-              placeholder="Ej: 78.4"
+              placeholder={profile.weight_unit === "lb" ? "Ej: 172.5" : "Ej: 78.4"}
               value={weight}
               onChange={(e) => setWeight(e.target.value)}
               className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
@@ -243,12 +248,12 @@ export function AppleHealthPanel({ profile, onSaved }: AppleHealthPanelProps) {
           </div>
           <div>
             <label className="mb-1 block text-[11px] text-zinc-400">
-              Masa muscular (kg)
+              Masa muscular ({profile.weight_unit})
             </label>
             <input
               type="number"
               step="0.1"
-              placeholder="Ej: 61.2"
+              placeholder={profile.weight_unit === "lb" ? "Ej: 135.0" : "Ej: 61.2"}
               value={muscleMass}
               onChange={(e) => setMuscleMass(e.target.value)}
               className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"

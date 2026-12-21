@@ -3,13 +3,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  ArrowDown,
+  ArrowUp,
   BarChart3,
   BookOpen,
+  Check,
   ChevronDown,
   ChevronUp,
+  Copy,
   Dumbbell,
   Eye,
+  Link2,
   Loader2,
+  MessageCircle,
   Plus,
   Trash2,
   UserPlus,
@@ -19,6 +25,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { useProfile } from "@/lib/useProfile";
 import { SESSION_TYPE_META } from "@/lib/labels";
+import { displayToKg, kgToDisplay } from "@/lib/units";
 import { AppShell } from "@/components/AppShell";
 import { ExerciseMediaPreview } from "@/components/ExerciseMediaPreview";
 import { ExercisePickerModal } from "@/components/ExercisePickerModal";
@@ -44,7 +51,12 @@ interface RoutineWithBlocks extends Routine {
 
 export default function TrainerDashboardPage() {
   const router = useRouter();
-  const { profile, loading: authLoading, signOut } = useProfile();
+  const {
+    profile,
+    loading: authLoading,
+    updateWeightUnit,
+    signOut,
+  } = useProfile();
 
   const [students, setStudents] = useState<Profile[]>([]);
   const [selectedStudentId, setSelectedStudentId] = useState<string>("");
@@ -57,7 +69,8 @@ export default function TrainerDashboardPage() {
   );
   const [loadingData, setLoadingData] = useState(false);
 
-  // Assign student by email
+  // Invite link & assign by email
+  const [copiedInvite, setCopiedInvite] = useState(false);
   const [studentEmail, setStudentEmail] = useState("");
   const [assignMsg, setAssignMsg] = useState<{
     type: "ok" | "err";
@@ -73,7 +86,12 @@ export default function TrainerDashboardPage() {
   const [routineNotes, setRoutineNotes] = useState("");
   const [creatingRoutine, setCreatingRoutine] = useState(false);
 
-  // Expanded routine & Exercise picker target
+  // Clone routine modal
+  const [cloneSource, setCloneSource] = useState<RoutineWithBlocks | null>(null);
+  const [cloneTargetStudentId, setCloneTargetStudentId] = useState<string>("");
+  const [cloning, setCloning] = useState(false);
+
+  // Expanded routine & modals
   const [expandedRoutineId, setExpandedRoutineId] = useState<string | null>(
     null
   );
@@ -82,14 +100,12 @@ export default function TrainerDashboardPage() {
   const [previewExercise, setPreviewExercise] =
     useState<ExerciseCatalogItem | null>(null);
 
-  // Guard role
   useEffect(() => {
     if (!authLoading && profile && profile.role !== "entrenador") {
       router.replace("/alumno");
     }
   }, [authLoading, profile, router]);
 
-  // Load students + exercise catalog
   const loadBaseData = useCallback(async () => {
     if (!profile || profile.role !== "entrenador") return;
     const supabase = createClient();
@@ -121,7 +137,6 @@ export default function TrainerDashboardPage() {
     loadBaseData();
   }, [loadBaseData]);
 
-  // Load selected student's routines, logs, health
   const loadStudentDetails = useCallback(async () => {
     if (!selectedStudentId) return;
     setLoadingData(true);
@@ -179,6 +194,35 @@ export default function TrainerDashboardPage() {
   useEffect(() => {
     loadStudentDetails();
   }, [loadStudentDetails]);
+
+  function getInviteUrl() {
+    if (!profile || typeof window === "undefined") return "";
+    return `${window.location.origin}/login?trainer=${profile.id}`;
+  }
+
+  function handleInviteWhatsApp() {
+    if (!profile) return;
+    const url = getInviteUrl();
+    const trainerName = profile.full_name || "tu entrenador";
+    const text = `¡Hola! Te invito a unirte a GymTracker con ${trainerName} para ver tus rutinas, pesos y progreso. Crea tu cuenta desde este enlace para quedar vinculado automáticamente:\n\n${url}`;
+    window.open(
+      `https://wa.me/?text=${encodeURIComponent(text)}`,
+      "_blank",
+      "noopener,noreferrer"
+    );
+  }
+
+  async function handleCopyInviteLink() {
+    const url = getInviteUrl();
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedInvite(true);
+      setTimeout(() => setCopiedInvite(false), 2500);
+    } catch {
+      // ignore
+    }
+  }
 
   async function handleAssignStudent(e: React.FormEvent) {
     e.preventDefault();
@@ -238,7 +282,6 @@ export default function TrainerDashboardPage() {
 
       if (error) throw error;
 
-      // Create default Bloque 1 (4 vueltas) so trainer can start adding exercises immediately
       await supabase.from("routine_blocks").insert({
         routine_id: newRoutine.id,
         name: "Bloque 1",
@@ -254,6 +297,71 @@ export default function TrainerDashboardPage() {
       await loadStudentDetails();
     } finally {
       setCreatingRoutine(false);
+    }
+  }
+
+  async function handleCloneRoutine() {
+    if (!profile || !cloneSource || !cloneTargetStudentId) return;
+    setCloning(true);
+    try {
+      const supabase = createClient();
+      const isSameStudent = cloneTargetStudentId === cloneSource.student_id;
+      const { data: newRoutine, error } = await supabase
+        .from("routines")
+        .insert({
+          student_id: cloneTargetStudentId,
+          trainer_id: profile.id,
+          title: isSameStudent
+            ? `${cloneSource.title} (Copia)`
+            : cloneSource.title,
+          day_number: cloneSource.day_number,
+          session_type: cloneSource.session_type,
+          notes: cloneSource.notes,
+          is_active: true,
+        })
+        .select("*")
+        .single();
+
+      if (error || !newRoutine) throw error || new Error("No se pudo duplicar");
+
+      for (const block of cloneSource.routine_blocks) {
+        const { data: newBlock } = await supabase
+          .from("routine_blocks")
+          .insert({
+            routine_id: newRoutine.id,
+            name: block.name,
+            order_index: block.order_index,
+            rounds: block.rounds,
+            rest_seconds: block.rest_seconds,
+            notes: block.notes,
+          })
+          .select("*")
+          .single();
+
+        if (newBlock && block.block_exercises.length > 0) {
+          await supabase.from("block_exercises").insert(
+            block.block_exercises.map((ex) => ({
+              block_id: newBlock.id,
+              exercise_id: ex.exercise_id,
+              exercise_name: ex.exercise_name,
+              muscle_group: ex.muscle_group,
+              order_index: ex.order_index,
+              target_reps: ex.target_reps,
+              suggested_weight_kg: ex.suggested_weight_kg,
+              notes: ex.notes,
+            }))
+          );
+        }
+      }
+
+      setCloneSource(null);
+      if (cloneTargetStudentId !== selectedStudentId) {
+        setSelectedStudentId(cloneTargetStudentId);
+      }
+      setExpandedRoutineId(newRoutine.id);
+      await loadStudentDetails();
+    } finally {
+      setCloning(false);
     }
   }
 
@@ -274,6 +382,29 @@ export default function TrainerDashboardPage() {
       rounds: 4,
       rest_seconds: 90,
     });
+    await loadStudentDetails();
+  }
+
+  async function handleMoveBlock(
+    routine: RoutineWithBlocks,
+    index: number,
+    direction: -1 | 1
+  ) {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= routine.routine_blocks.length) return;
+    const current = routine.routine_blocks[index];
+    const swap = routine.routine_blocks[targetIdx];
+    const supabase = createClient();
+    await Promise.all([
+      supabase
+        .from("routine_blocks")
+        .update({ order_index: swap.order_index })
+        .eq("id", current.id),
+      supabase
+        .from("routine_blocks")
+        .update({ order_index: current.order_index })
+        .eq("id", swap.id),
+    ]);
     await loadStudentDetails();
   }
 
@@ -316,6 +447,29 @@ export default function TrainerDashboardPage() {
     await loadStudentDetails();
   }
 
+  async function handleMoveExercise(
+    block: BlockWithExercises,
+    index: number,
+    direction: -1 | 1
+  ) {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= block.block_exercises.length) return;
+    const current = block.block_exercises[index];
+    const swap = block.block_exercises[targetIdx];
+    const supabase = createClient();
+    await Promise.all([
+      supabase
+        .from("block_exercises")
+        .update({ order_index: swap.order_index })
+        .eq("id", current.id),
+      supabase
+        .from("block_exercises")
+        .update({ order_index: current.order_index })
+        .eq("id", swap.id),
+    ]);
+    await loadStudentDetails();
+  }
+
   async function handleUpdateBlockExercise(
     id: string,
     patch: Partial<
@@ -341,6 +495,8 @@ export default function TrainerDashboardPage() {
     );
   }
 
+  const unit = profile.weight_unit;
+
   const allTargets: { id: string; label: string; sub: string }[] = [
     ...students.map((s) => ({
       id: s.id,
@@ -357,9 +513,13 @@ export default function TrainerDashboardPage() {
   const activeTarget = allTargets.find((t) => t.id === selectedStudentId);
 
   return (
-    <AppShell profile={profile} onSignOut={signOut}>
+    <AppShell
+      profile={profile}
+      onSignOut={signOut}
+      onChangeUnit={updateWeightUnit}
+    >
       <div className="space-y-6">
-        {/* Top bar: Student Selector + Catalog button */}
+        {/* Top bar: Student Selector + Invite Link + Catalog */}
         <section className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2">
@@ -369,14 +529,39 @@ export default function TrainerDashboardPage() {
               </h1>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setBrowseCatalogOpen(true)}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 transition"
-            >
-              <BookOpen className="h-4 w-4" />
-              <span>Catálogo ({catalog.length} ejercicios) + Subir</span>
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleInviteWhatsApp}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 transition"
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                <span>Invitar por WhatsApp</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopyInviteLink}
+                title="Copiar enlace de invitación"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs font-semibold text-sky-300 hover:bg-sky-500/20 transition"
+              >
+                {copiedInvite ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                ) : (
+                  <Link2 className="h-3.5 w-3.5" />
+                )}
+                <span>{copiedInvite ? "¡Copiado!" : "Copiar link"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setBrowseCatalogOpen(true)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 transition"
+              >
+                <BookOpen className="h-3.5 w-3.5 text-emerald-400" />
+                <span>Catálogo ({catalog.length}) + Subir</span>
+              </button>
+            </div>
           </div>
 
           {/* Student pills */}
@@ -401,7 +586,7 @@ export default function TrainerDashboardPage() {
             ))}
           </div>
 
-          {/* Link new student by email */}
+          {/* Link existing student by email */}
           <form
             onSubmit={handleAssignStudent}
             className="flex flex-col sm:flex-row gap-2 pt-1 border-t border-zinc-800/80"
@@ -412,7 +597,7 @@ export default function TrainerDashboardPage() {
                 type="email"
                 value={studentEmail}
                 onChange={(e) => setStudentEmail(e.target.value)}
-                placeholder="Vincular alumno nuevo por correo electrónico..."
+                placeholder="O vincula un alumno ya registrado por su correo..."
                 className="w-full rounded-xl border border-zinc-800 bg-zinc-950 pl-9 pr-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
               />
             </div>
@@ -436,7 +621,7 @@ export default function TrainerDashboardPage() {
           )}
         </section>
 
-        {/* Tabs for selected student */}
+        {/* Tabs */}
         <div className="flex items-center justify-between gap-3">
           <div className="inline-flex rounded-xl border border-zinc-800 bg-zinc-900 p-1 text-xs">
             <button
@@ -482,7 +667,12 @@ export default function TrainerDashboardPage() {
             <Loader2 className="h-6 w-6 animate-spin text-emerald-400" />
           </div>
         ) : activeTab === "analytics" ? (
-          <StudentAnalyticsPanel logs={logs} healthMetrics={healthMetrics} />
+          <StudentAnalyticsPanel
+            logs={logs}
+            healthMetrics={healthMetrics}
+            weightUnit={unit}
+            catalog={catalog}
+          />
         ) : (
           <div className="space-y-4">
             {/* Create Routine Form */}
@@ -625,6 +815,17 @@ export default function TrainerDashboardPage() {
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
+                          onClick={() => {
+                            setCloneSource(routine);
+                            setCloneTargetStudentId(selectedStudentId);
+                          }}
+                          title="Duplicar o copiar a otro alumno"
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-emerald-400"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleDeleteRoutine(routine.id)}
                           title="Eliminar día"
                           className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-rose-400"
@@ -650,12 +851,12 @@ export default function TrainerDashboardPage() {
                     {/* Routine blocks */}
                     {isOpen && (
                       <div className="border-t border-zinc-800 bg-zinc-950/60 p-4 space-y-4">
-                        {routine.routine_blocks.map((block) => (
+                        {routine.routine_blocks.map((block, blockIdx) => (
                           <div
                             key={block.id}
                             className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-3.5 space-y-3"
                           >
-                            {/* Block header */}
+                            {/* Block header + reorder */}
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex flex-wrap items-center gap-2">
                                 <span className="text-sm font-bold text-white">
@@ -707,142 +908,230 @@ export default function TrainerDashboardPage() {
                                 </label>
                               </div>
 
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteBlock(block.id)}
-                                className="text-xs text-zinc-500 hover:text-rose-400"
-                              >
-                                Quitar bloque
-                              </button>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={blockIdx === 0}
+                                  onClick={() =>
+                                    handleMoveBlock(routine, blockIdx, -1)
+                                  }
+                                  title="Subir bloque"
+                                  className="rounded-lg border border-zinc-800 bg-zinc-950 p-1.5 text-zinc-400 hover:text-white disabled:opacity-30"
+                                >
+                                  <ArrowUp className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={
+                                    blockIdx ===
+                                    routine.routine_blocks.length - 1
+                                  }
+                                  onClick={() =>
+                                    handleMoveBlock(routine, blockIdx, 1)
+                                  }
+                                  title="Bajar bloque"
+                                  className="rounded-lg border border-zinc-800 bg-zinc-950 p-1.5 text-zinc-400 hover:text-white disabled:opacity-30"
+                                >
+                                  <ArrowDown className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteBlock(block.id)}
+                                  className="ml-1 text-xs text-zinc-500 hover:text-rose-400"
+                                >
+                                  Quitar
+                                </button>
+                              </div>
                             </div>
 
                             {/* Exercises in block */}
                             <div className="space-y-2">
-                              {block.block_exercises.map((ex) => (
-                                <div
-                                  key={ex.id}
-                                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-2.5"
-                                >
-                                  <div className="flex items-center gap-3 min-w-0">
-                                    {ex.exercise && (
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setPreviewExercise(ex.exercise!)
-                                        }
-                                        title="Ver Foto / Animación"
-                                        className="shrink-0"
-                                      >
-                                        <ExerciseMediaPreview
-                                          name={ex.exercise_name}
-                                          imageStartUrl={
-                                            ex.exercise.image_start_url
-                                          }
-                                          imageEndUrl={
-                                            ex.exercise.image_end_url
-                                          }
-                                          gifUrl={ex.exercise.gif_url}
-                                          compact
-                                        />
-                                      </button>
-                                    )}
-                                    <div className="min-w-0">
-                                      <p className="truncate text-sm font-semibold text-white">
-                                        {ex.exercise_name}
-                                      </p>
-                                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                                        <span className="text-[11px] text-zinc-500">
-                                          Reps obj:
-                                        </span>
-                                        {[8, 12, 15].map((r) => (
+                              {block.block_exercises.map((ex, exIdx) => {
+                                const suggestedDisplay =
+                                  ex.suggested_weight_kg != null
+                                    ? kgToDisplay(ex.suggested_weight_kg, unit)
+                                    : "";
+
+                                return (
+                                  <div
+                                    key={`${ex.id}-${unit}`}
+                                    className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-2.5 space-y-2"
+                                  >
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                      <div className="flex items-center gap-3 min-w-0">
+                                        {ex.exercise && (
                                           <button
-                                            key={r}
                                             type="button"
                                             onClick={() =>
-                                              handleUpdateBlockExercise(ex.id, {
-                                                target_reps: r,
-                                              })
+                                              setPreviewExercise(ex.exercise!)
                                             }
-                                            className={`rounded-md px-2 py-0.5 text-[11px] font-semibold border transition ${
-                                              ex.target_reps === r
-                                                ? "border-emerald-500 bg-emerald-500/20 text-emerald-300"
-                                                : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white"
-                                            }`}
+                                            title="Ver Foto / Animación"
+                                            className="shrink-0"
                                           >
-                                            {r}
+                                            <ExerciseMediaPreview
+                                              name={ex.exercise_name}
+                                              imageStartUrl={
+                                                ex.exercise.image_start_url
+                                              }
+                                              imageEndUrl={
+                                                ex.exercise.image_end_url
+                                              }
+                                              gifUrl={ex.exercise.gif_url}
+                                              compact
+                                            />
                                           </button>
-                                        ))}
-                                        <input
-                                          type="number"
-                                          min={1}
-                                          defaultValue={ex.target_reps}
-                                          onBlur={(e) => {
-                                            const v = Math.max(
-                                              1,
-                                              Number(e.target.value) || 12
-                                            );
-                                            if (v !== ex.target_reps) {
-                                              handleUpdateBlockExercise(ex.id, {
-                                                target_reps: v,
-                                              });
+                                        )}
+                                        <div className="min-w-0">
+                                          <p className="truncate text-sm font-semibold text-white">
+                                            {ex.exercise_name}
+                                          </p>
+                                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                            <span className="text-[11px] text-zinc-500">
+                                              Reps obj:
+                                            </span>
+                                            {[8, 12, 15].map((r) => (
+                                              <button
+                                                key={r}
+                                                type="button"
+                                                onClick={() =>
+                                                  handleUpdateBlockExercise(
+                                                    ex.id,
+                                                    { target_reps: r }
+                                                  )
+                                                }
+                                                className={`rounded-md px-2 py-0.5 text-[11px] font-semibold border transition ${
+                                                  ex.target_reps === r
+                                                    ? "border-emerald-500 bg-emerald-500/20 text-emerald-300"
+                                                    : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white"
+                                                }`}
+                                              >
+                                                {r}
+                                              </button>
+                                            ))}
+                                            <input
+                                              type="number"
+                                              min={1}
+                                              defaultValue={ex.target_reps}
+                                              onBlur={(e) => {
+                                                const v = Math.max(
+                                                  1,
+                                                  Number(e.target.value) || 12
+                                                );
+                                                if (v !== ex.target_reps) {
+                                                  handleUpdateBlockExercise(
+                                                    ex.id,
+                                                    { target_reps: v }
+                                                  );
+                                                }
+                                              }}
+                                              className="w-12 rounded-md border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-center text-[11px] text-white outline-none focus:border-emerald-500"
+                                            />
+                                          </div>
+                                        </div>
+                                      </div>
+
+                                      <div className="flex items-center justify-end gap-1.5">
+                                        <label className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-400">
+                                          <span>Sug:</span>
+                                          <input
+                                            type="number"
+                                            min={0}
+                                            step={unit === "lb" ? 5 : 0.5}
+                                            placeholder="—"
+                                            defaultValue={suggestedDisplay}
+                                            onBlur={(e) => {
+                                              const raw = e.target.value.trim();
+                                              const valKg =
+                                                raw === ""
+                                                  ? null
+                                                  : displayToKg(
+                                                      Number(raw),
+                                                      unit
+                                                    );
+                                              if (
+                                                valKg !== ex.suggested_weight_kg
+                                              ) {
+                                                handleUpdateBlockExercise(
+                                                  ex.id,
+                                                  {
+                                                    suggested_weight_kg: valKg,
+                                                  }
+                                                );
+                                              }
+                                            }}
+                                            className="w-14 bg-transparent text-right font-semibold text-white outline-none"
+                                          />
+                                          <span>{unit}</span>
+                                        </label>
+
+                                        <button
+                                          type="button"
+                                          disabled={exIdx === 0}
+                                          onClick={() =>
+                                            handleMoveExercise(block, exIdx, -1)
+                                          }
+                                          title="Subir ejercicio"
+                                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white disabled:opacity-30"
+                                        >
+                                          <ArrowUp className="h-3.5 w-3.5" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          disabled={
+                                            exIdx ===
+                                            block.block_exercises.length - 1
+                                          }
+                                          onClick={() =>
+                                            handleMoveExercise(block, exIdx, 1)
+                                          }
+                                          title="Bajar ejercicio"
+                                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white disabled:opacity-30"
+                                        >
+                                          <ArrowDown className="h-3.5 w-3.5" />
+                                        </button>
+
+                                        {ex.exercise && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setPreviewExercise(ex.exercise!)
                                             }
-                                          }}
-                                          className="w-12 rounded-md border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-center text-[11px] text-white outline-none focus:border-emerald-500"
-                                        />
+                                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white"
+                                          >
+                                            <Eye className="h-3.5 w-3.5" />
+                                          </button>
+                                        )}
+
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            handleDeleteBlockExercise(ex.id)
+                                          }
+                                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-rose-400"
+                                        >
+                                          <Trash2 className="h-3.5 w-3.5" />
+                                        </button>
                                       </div>
                                     </div>
-                                  </div>
 
-                                  <div className="flex items-center justify-end gap-2">
-                                    <label className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-400">
-                                      <span>Sug:</span>
-                                      <input
-                                        type="number"
-                                        min={0}
-                                        step={0.5}
-                                        placeholder="—"
-                                        defaultValue={
-                                          ex.suggested_weight_kg ?? ""
+                                    {/* Trainer technical note per exercise */}
+                                    <input
+                                      type="text"
+                                      defaultValue={ex.notes || ""}
+                                      placeholder="Nota técnica para el alumno (ej: pausa 2s abajo, bajar en 3s)..."
+                                      onBlur={(e) => {
+                                        const val = e.target.value.trim() || null;
+                                        if (val !== (ex.notes || null)) {
+                                          handleUpdateBlockExercise(ex.id, {
+                                            notes: val,
+                                          });
                                         }
-                                        onBlur={(e) => {
-                                          const raw = e.target.value.trim();
-                                          const val =
-                                            raw === "" ? null : Number(raw);
-                                          if (val !== ex.suggested_weight_kg) {
-                                            handleUpdateBlockExercise(ex.id, {
-                                              suggested_weight_kg: val,
-                                            });
-                                          }
-                                        }}
-                                        className="w-14 bg-transparent text-right font-semibold text-white outline-none"
-                                      />
-                                      <span>kg</span>
-                                    </label>
-
-                                    {ex.exercise && (
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setPreviewExercise(ex.exercise!)
-                                        }
-                                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white"
-                                      >
-                                        <Eye className="h-3.5 w-3.5" />
-                                      </button>
-                                    )}
-
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        handleDeleteBlockExercise(ex.id)
-                                      }
-                                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-rose-400"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    </button>
+                                      }}
+                                      className="w-full rounded-lg border border-zinc-800/70 bg-zinc-900/60 px-2.5 py-1.5 text-[11px] text-zinc-200 placeholder:text-zinc-600 outline-none focus:border-emerald-500/60"
+                                    />
                                   </div>
-                                </div>
-                              ))}
+                                );
+                              })}
                             </div>
 
                             <button
@@ -873,6 +1162,69 @@ export default function TrainerDashboardPage() {
           </div>
         )}
       </div>
+
+      {/* Clone Routine Modal */}
+      {cloneSource && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => setCloneSource(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl border border-zinc-800 bg-zinc-950 p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-white">
+                Duplicar / Copiar rutina
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCloneSource(null)}
+                className="rounded-lg border border-zinc-800 p-1.5 text-zinc-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="text-xs text-zinc-400">
+              Se copiará <strong className="text-white">{cloneSource.title}</strong>{" "}
+              con todos sus bloques ({cloneSource.routine_blocks.length}) y ejercicios.
+            </p>
+            <div>
+              <label className="mb-1 block text-xs text-zinc-300">
+                Asignar copia a:
+              </label>
+              <select
+                value={cloneTargetStudentId}
+                onChange={(e) => setCloneTargetStudentId(e.target.value)}
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+              >
+                {allTargets.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setCloneSource(null)}
+                className="flex-1 rounded-xl border border-zinc-800 bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-300"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={cloning}
+                onClick={handleCloneRoutine}
+                className="flex-1 rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-zinc-950 hover:bg-emerald-400 disabled:opacity-60"
+              >
+                {cloning ? "Copiando..." : "Copiar rutina"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Exercise Picker Modal (adding to a block) */}
       <ExercisePickerModal

@@ -1,19 +1,31 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Dumbbell, Loader2, Lock, Mail, User } from "lucide-react";
+import { Dumbbell, Loader2, Lock, Mail, User, UserCheck } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
   const router = useRouter();
   const [mode, setMode] = useState<"login" | "signup">("login");
+  const [invitedByTrainerId, setInvitedByTrainerId] = useState<string | null>(
+    null
+  );
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const trainerParam = params.get("trainer");
+    if (trainerParam) {
+      setInvitedByTrainerId(trainerParam);
+      setMode("signup");
+    }
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -29,7 +41,12 @@ export default function LoginPage() {
           email: email.trim(),
           password,
           options: {
-            data: { full_name: fullName.trim() },
+            data: {
+              full_name: fullName.trim(),
+              ...(invitedByTrainerId
+                ? { invited_by_trainer_id: invitedByTrainerId }
+                : {}),
+            },
           },
         });
         if (signUpErr) throw signUpErr;
@@ -90,8 +107,17 @@ export default function LoginPage() {
           </div>
         </div>
 
+        {invitedByTrainerId && (
+          <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
+            <UserCheck className="h-4 w-4 shrink-0 text-emerald-400" />
+            <span>
+              Llegaste por <strong>enlace de invitación</strong>: al crear tu
+              cuenta quedarás vinculado automáticamente a tu entrenador.
+            </span>
+          </div>
+        )}
+
         <div className="rounded-3xl border border-zinc-800 bg-zinc-900/70 p-6 shadow-xl space-y-5">
-          {/* Tabs */}
           <div className="grid grid-cols-2 rounded-xl border border-zinc-800 bg-zinc-950 p-1 text-sm">
             <button
               type="button"
@@ -206,10 +232,6 @@ export default function LoginPage() {
             </button>
           </form>
         </div>
-
-        <p className="text-center text-xs text-zinc-500">
-          Las cuentas nuevas se crean como <strong className="text-zinc-300">alumno</strong> por seguridad. El rol <strong className="text-zinc-300">entrenador</strong> se habilita desde Supabase.
-        </p>
       </div>
     </main>
   );

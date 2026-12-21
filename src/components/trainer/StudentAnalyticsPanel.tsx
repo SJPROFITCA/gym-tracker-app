@@ -1,14 +1,33 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Activity, Flame, HeartPulse, Scale, TrendingUp } from "lucide-react";
-import { SESSION_TYPE_META } from "@/lib/labels";
+import {
+  Activity,
+  CalendarDays,
+  Flame,
+  HeartPulse,
+  MessageSquare,
+  Scale,
+  TrendingUp,
+  Trophy,
+} from "lucide-react";
+import { MUSCLE_GROUP_LABELS, SESSION_TYPE_META } from "@/lib/labels";
+import { estimate1RMKg, formatWeight, kgToDisplay } from "@/lib/units";
 import { SimpleLineChart, type ChartPoint } from "@/components/SimpleLineChart";
-import type { HealthMetric, SessionType, WorkoutLog } from "@/types/database";
+import type {
+  ExerciseCatalogItem,
+  HealthMetric,
+  MuscleGroup,
+  SessionType,
+  WeightUnit,
+  WorkoutLog,
+} from "@/types/database";
 
 interface StudentAnalyticsPanelProps {
   logs: WorkoutLog[];
   healthMetrics: HealthMetric[];
+  weightUnit: WeightUnit;
+  catalog?: ExerciseCatalogItem[];
 }
 
 function formatShortDate(iso: string) {
@@ -19,6 +38,8 @@ function formatShortDate(iso: string) {
 export function StudentAnalyticsPanel({
   logs,
   healthMetrics,
+  weightUnit,
+  catalog = [],
 }: StudentAnalyticsPanelProps) {
   const exerciseNames = useMemo(() => {
     const set = new Set<string>();
@@ -32,7 +53,95 @@ export function StudentAnalyticsPanel({
       ? selectedExercise
       : exerciseNames[0] || "";
 
-  // Group logs by day for the active exercise (max weight per day)
+  // Map exercise_id / exercise_name -> muscle_group for weekly muscle volume
+  const muscleByExercise = useMemo(() => {
+    const map = new Map<string, MuscleGroup>();
+    for (const c of catalog) {
+      map.set(c.id, c.muscle_group);
+      map.set(c.name.toLowerCase(), c.muscle_group);
+    }
+    return map;
+  }, [catalog]);
+
+  // Last 7 days adherence + weekly sets per muscle group + recent notes
+  const { last7Days, daysTrainedThisWeek, weeklyMuscleSets, topPRs, recentNotes } =
+    useMemo(() => {
+      const now = new Date();
+      const dayKeysSet = new Set<string>();
+      for (const l of logs) {
+        if (l.completed) dayKeysSet.add(l.performed_at.slice(0, 10));
+      }
+
+      const dayNames = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+      const days: { key: string; label: string; trained: boolean }[] = [];
+      for (let offset = 6; offset >= 0; offset--) {
+        const d = new Date(now);
+        d.setDate(now.getDate() - offset);
+        const key = d.toISOString().slice(0, 10);
+        days.push({
+          key,
+          label: dayNames[d.getDay()],
+          trained: dayKeysSet.has(key),
+        });
+      }
+
+      const sevenDaysAgo = now.getTime() - 7 * 24 * 60 * 60 * 1000;
+      const muscleCounts = new Map<MuscleGroup, number>();
+      const prMap = new Map<
+        string,
+        { name: string; maxWeightKg: number; best1RMKg: number; bestReps: number }
+      >();
+
+      for (const l of logs) {
+        if (!l.completed) continue;
+        const ts = new Date(l.performed_at).getTime();
+
+        if (ts >= sevenDaysAgo) {
+          const mg =
+            (l.exercise_id ? muscleByExercise.get(l.exercise_id) : undefined) ||
+            muscleByExercise.get(l.exercise_name.toLowerCase());
+          if (mg) {
+            muscleCounts.set(mg, (muscleCounts.get(mg) || 0) + 1);
+          }
+        }
+
+        const w = Number(l.weight_kg) || 0;
+        const r = Number(l.reps_completed) || 0;
+        const est = estimate1RMKg(w, r);
+        const prev = prMap.get(l.exercise_name);
+        if (!prev || est > prev.best1RMKg || w > prev.maxWeightKg) {
+          prMap.set(l.exercise_name, {
+            name: l.exercise_name,
+            maxWeightKg: Math.max(prev?.maxWeightKg || 0, w),
+            best1RMKg: Math.max(prev?.best1RMKg || 0, est),
+            bestReps: est > (prev?.best1RMKg || 0) ? r : prev?.bestReps || r,
+          });
+        }
+      }
+
+      const sortedMuscles = Array.from(muscleCounts.entries())
+        .map(([muscle, sets]) => ({ muscle, sets }))
+        .sort((a, b) => b.sets - a.sets);
+
+      const sortedPRs = Array.from(prMap.values())
+        .filter((p) => p.maxWeightKg > 0)
+        .sort((a, b) => b.best1RMKg - a.best1RMKg)
+        .slice(0, 6);
+
+      const notesList = logs
+        .filter((l) => l.notes && l.notes.trim().length > 0)
+        .slice(0, 5);
+
+      return {
+        last7Days: days,
+        daysTrainedThisWeek: days.filter((d) => d.trained).length,
+        weeklyMuscleSets: sortedMuscles,
+        topPRs: sortedPRs,
+        recentNotes: notesList,
+      };
+    }, [logs, muscleByExercise]);
+
+  // Group logs by day for active exercise
   const { exerciseChartPoints, bySessionType } = useMemo(() => {
     const filtered = logs
       .filter((l) => l.exercise_name === activeExercise && l.completed)
@@ -43,26 +152,26 @@ export function StudentAnalyticsPanel({
 
     const byDay = new Map<
       string,
-      { dateIso: string; maxWeight: number; sessionType: SessionType | null }
+      { dateIso: string; maxWeightKg: number; sessionType: SessionType | null }
     >();
 
     const stats: Record<
       SessionType,
-      { count: number; maxWeight: number; sumWeight: number }
+      { count: number; maxWeightKg: number; sumWeightKg: number }
     > = {
-      carga_alta: { count: 0, maxWeight: 0, sumWeight: 0 },
-      carga_baja: { count: 0, maxWeight: 0, sumWeight: 0 },
-      tecnica: { count: 0, maxWeight: 0, sumWeight: 0 },
+      carga_alta: { count: 0, maxWeightKg: 0, sumWeightKg: 0 },
+      carga_baja: { count: 0, maxWeightKg: 0, sumWeightKg: 0 },
+      tecnica: { count: 0, maxWeightKg: 0, sumWeightKg: 0 },
     };
 
     for (const log of filtered) {
       const w = Number(log.weight_kg) || 0;
       const dayKey = log.performed_at.slice(0, 10);
       const prev = byDay.get(dayKey);
-      if (!prev || w >= prev.maxWeight) {
+      if (!prev || w >= prev.maxWeightKg) {
         byDay.set(dayKey, {
           dateIso: log.performed_at,
-          maxWeight: w,
+          maxWeightKg: w,
           sessionType: log.session_type,
         });
       }
@@ -70,14 +179,14 @@ export function StudentAnalyticsPanel({
       if (log.session_type && stats[log.session_type]) {
         const s = stats[log.session_type];
         s.count += 1;
-        s.sumWeight += w;
-        if (w > s.maxWeight) s.maxWeight = w;
+        s.sumWeightKg += w;
+        if (w > s.maxWeightKg) s.maxWeightKg = w;
       }
     }
 
     const points: ChartPoint[] = Array.from(byDay.values()).map((entry) => ({
       label: formatShortDate(entry.dateIso),
-      value: entry.maxWeight,
+      value: kgToDisplay(entry.maxWeightKg, weightUnit),
       color: entry.sessionType
         ? SESSION_TYPE_META[entry.sessionType].dotColor
         : "#10b981",
@@ -87,7 +196,7 @@ export function StudentAnalyticsPanel({
     }));
 
     return { exerciseChartPoints: points, bySessionType: stats };
-  }, [logs, activeExercise]);
+  }, [logs, activeExercise, weightUnit]);
 
   const sortedHealth = useMemo(
     () =>
@@ -107,9 +216,9 @@ export function StudentAnalyticsPanel({
         .filter((h) => h.weight_kg !== null)
         .map((h) => ({
           label: formatShortDate(h.measured_at),
-          value: Number(h.weight_kg),
+          value: kgToDisplay(Number(h.weight_kg), weightUnit),
         })),
-    [sortedHealth]
+    [sortedHealth, weightUnit]
   );
 
   const bodyFatPoints: ChartPoint[] = useMemo(
@@ -123,8 +232,134 @@ export function StudentAnalyticsPanel({
     [sortedHealth]
   );
 
+  const maxMuscleSets = Math.max(...weeklyMuscleSets.map((m) => m.sets), 1);
+
   return (
     <div className="space-y-6">
+      {/* Adherencia semanal + Series por grupo muscular */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <section className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <CalendarDays className="h-4 w-4 text-emerald-400" />
+              <h3 className="text-sm font-bold text-white">
+                Adherencia (últimos 7 días)
+              </h3>
+            </div>
+            <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-bold text-emerald-300">
+              {daysTrainedThisWeek}/7 días
+            </span>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1.5">
+            {last7Days.map((d) => (
+              <div
+                key={d.key}
+                className={`flex flex-col items-center justify-center rounded-xl border py-2.5 text-center ${
+                  d.trained
+                    ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-200"
+                    : "border-zinc-800 bg-zinc-950/60 text-zinc-500"
+                }`}
+              >
+                <span className="text-[10px] font-medium">{d.label}</span>
+                <span className="mt-1 text-xs font-bold">
+                  {d.trained ? "✓" : "·"}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {recentNotes.length > 0 && (
+            <div className="space-y-1.5 border-t border-zinc-800 pt-2.5">
+              <p className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-400">
+                <MessageSquare className="h-3.5 w-3.5 text-amber-400" />
+                <span>Últimas notas / sensaciones</span>
+              </p>
+              {recentNotes.slice(0, 3).map((n) => (
+                <p
+                  key={n.id}
+                  className="truncate rounded-lg bg-zinc-950/70 px-2.5 py-1.5 text-[11px] text-zinc-300"
+                >
+                  <strong className="text-zinc-100">{n.exercise_name}:</strong>{" "}
+                  {n.notes}
+                </p>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-white">
+              Series semanales por músculo
+            </h3>
+            <span className="text-[11px] text-zinc-400">Últimos 7 días</span>
+          </div>
+
+          {weeklyMuscleSets.length === 0 ? (
+            <p className="py-6 text-center text-xs text-zinc-500">
+              Completa entrenamientos esta semana para ver tu distribución de
+              series por grupo muscular.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {weeklyMuscleSets.slice(0, 6).map((item) => (
+                <div key={item.muscle} className="space-y-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-zinc-300">
+                      {MUSCLE_GROUP_LABELS[item.muscle]}
+                    </span>
+                    <span className="font-bold text-emerald-300">
+                      {item.sets} ser.
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-950">
+                    <div
+                      className="h-full rounded-full bg-emerald-500"
+                      style={{
+                        width: `${Math.max(10, (item.sets / maxMuscleSets) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Mejores Marcas (PRs + 1RM estimado) */}
+      {topPRs.length > 0 && (
+        <section className="rounded-2xl border border-amber-500/25 bg-zinc-900/60 p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <Trophy className="h-4 w-4 text-amber-400" />
+            <h3 className="text-sm font-bold text-white">
+              Récords Personales (PRs y 1RM estimado)
+            </h3>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+            {topPRs.map((pr) => (
+              <div
+                key={pr.name}
+                className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3"
+              >
+                <p className="truncate text-xs font-semibold text-zinc-200">
+                  {pr.name}
+                </p>
+                <div className="mt-1.5 flex items-baseline justify-between">
+                  <span className="text-base font-black text-amber-300">
+                    {formatWeight(pr.maxWeightKg, weightUnit)}
+                  </span>
+                  <span className="text-[11px] text-zinc-400">
+                    1RM ~ {formatWeight(pr.best1RMKg, weightUnit)}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Evolución de cargas */}
       <section className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -135,7 +370,7 @@ export function StudentAnalyticsPanel({
                 Evolución de cargas por ejercicio
               </h3>
               <p className="text-xs text-zinc-400">
-                Peso máximo por sesión (color según tipo de día)
+                Peso máximo por sesión en {weightUnit} (color según tipo de día)
               </p>
             </div>
           </div>
@@ -157,20 +392,18 @@ export function StudentAnalyticsPanel({
 
         <SimpleLineChart
           points={exerciseChartPoints}
-          unit="kg"
+          unit={weightUnit}
           lineColor="#10b981"
           emptyMessage="Aún no hay entrenamientos registrados para graficar evolución de cargas."
         />
 
-        {/* Comparativa Carga Alta vs Baja vs Técnica */}
         {activeExercise && (
           <div className="grid grid-cols-3 gap-2.5">
             {(["carga_alta", "carga_baja", "tecnica"] as SessionType[]).map(
               (st) => {
                 const info = bySessionType[st];
                 const meta = SESSION_TYPE_META[st];
-                const avg =
-                  info.count > 0 ? (info.sumWeight / info.count).toFixed(1) : "—";
+                const avgKg = info.count > 0 ? info.sumWeightKg / info.count : 0;
                 return (
                   <div
                     key={st}
@@ -182,10 +415,16 @@ export function StudentAnalyticsPanel({
                       {meta.shortLabel}
                     </span>
                     <p className="text-base font-bold text-white">
-                      {info.count > 0 ? `${info.maxWeight} kg` : "—"}
+                      {info.count > 0
+                        ? formatWeight(info.maxWeightKg, weightUnit)
+                        : "—"}
                     </p>
                     <p className="text-[11px] text-zinc-500">
-                      Prom: {avg} {info.count > 0 ? "kg" : ""} · {info.count} ser.
+                      Prom:{" "}
+                      {info.count > 0
+                        ? formatWeight(avgKg, weightUnit)
+                        : "—"}{" "}
+                      · {info.count} ser.
                     </p>
                   </div>
                 );
@@ -217,7 +456,7 @@ export function StudentAnalyticsPanel({
             </div>
             <p className="mt-1 text-lg font-bold text-white">
               {latestHealth?.weight_kg != null
-                ? `${latestHealth.weight_kg} kg`
+                ? formatWeight(Number(latestHealth.weight_kg), weightUnit)
                 : "—"}
             </p>
           </div>
@@ -232,7 +471,7 @@ export function StudentAnalyticsPanel({
                 ? `${latestHealth.body_fat_pct}%`
                 : "—"}
               {latestHealth?.muscle_mass_kg != null
-                ? ` · ${latestHealth.muscle_mass_kg}kg`
+                ? ` · ${formatWeight(Number(latestHealth.muscle_mass_kg), weightUnit)}`
                 : ""}
             </p>
           </div>
@@ -267,11 +506,11 @@ export function StudentAnalyticsPanel({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-2">
             <p className="text-xs font-medium text-zinc-400">
-              Evolución de peso corporal (kg)
+              Evolución de peso corporal ({weightUnit})
             </p>
             <SimpleLineChart
               points={weightPoints}
-              unit="kg"
+              unit={weightUnit}
               lineColor="#38bdf8"
               emptyMessage="Sin registros de peso corporal todavía."
             />

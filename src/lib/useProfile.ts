@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import type { Profile } from "@/types/database";
+import type { Profile, WeightUnit } from "@/types/database";
 
 export function useProfile(options?: { requireAuth?: boolean }) {
   const requireAuth = options?.requireAuth ?? true;
@@ -38,7 +38,10 @@ export function useProfile(options?: { requireAuth?: boolean }) {
         setError(profileErr.message);
         setProfile(null);
       } else {
-        setProfile(data as Profile);
+        setProfile({
+          ...(data as Profile),
+          weight_unit: (data as Profile).weight_unit || "kg",
+        });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error al cargar sesión");
@@ -51,11 +54,24 @@ export function useProfile(options?: { requireAuth?: boolean }) {
     refresh();
   }, [refresh]);
 
+  const updateWeightUnit = useCallback(
+    async (unit: WeightUnit) => {
+      if (!profile || profile.weight_unit === unit) return;
+      setProfile((prev) => (prev ? { ...prev, weight_unit: unit } : prev));
+      const supabase = createClient();
+      await supabase
+        .from("profiles")
+        .update({ weight_unit: unit })
+        .eq("id", profile.id);
+    },
+    [profile]
+  );
+
   const signOut = useCallback(async () => {
     const supabase = createClient();
     await supabase.auth.signOut();
     router.replace("/login");
   }, [router]);
 
-  return { profile, loading, error, refresh, signOut };
+  return { profile, loading, error, refresh, updateWeightUnit, signOut };
 }

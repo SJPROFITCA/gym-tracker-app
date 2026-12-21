@@ -3,28 +3,45 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
+  ArrowRight,
   BarChart3,
   Check,
+  CheckCheck,
   CheckCircle2,
+  Clock,
+  Disc3,
   Dumbbell,
+  Flag,
   Loader2,
+  MessageSquare,
   Minus,
   Plus,
+  RefreshCw,
   RotateCcw,
   Timer,
+  Trophy,
   X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useProfile } from "@/lib/useProfile";
-import { SESSION_TYPE_META } from "@/lib/labels";
+import { MUSCLE_GROUP_LABELS, SESSION_TYPE_META } from "@/lib/labels";
+import {
+  displayToKg,
+  estimate1RMKg,
+  formatWeight,
+  getWeightStep,
+  kgToDisplay,
+} from "@/lib/units";
 import { AppShell } from "@/components/AppShell";
 import { ExerciseMediaPreview } from "@/components/ExerciseMediaPreview";
+import { PlateCalculatorModal } from "@/components/PlateCalculatorModal";
 import { StudentAnalyticsPanel } from "@/components/trainer/StudentAnalyticsPanel";
 import { AppleHealthPanel } from "@/components/student/AppleHealthPanel";
 import type {
   BlockExercise,
   ExerciseCatalogItem,
   HealthMetric,
+  MuscleGroup,
   Routine,
   RoutineBlock,
   WorkoutLog,
@@ -45,13 +62,30 @@ interface LatestWeightRow {
   last_performed_at: string;
 }
 
+interface SessionPR {
+  exerciseName: string;
+  weightKg: number;
+  reps: number;
+  est1RMKg: number;
+}
+
+function setKey(blockId: string, round: number, blockExerciseId: string) {
+  return `${blockId}:${round}:${blockExerciseId}`;
+}
+
 export default function StudentGymPage() {
-  const { profile, loading: authLoading, signOut } = useProfile();
+  const {
+    profile,
+    loading: authLoading,
+    updateWeightUnit,
+    signOut,
+  } = useProfile();
 
   const [activeTab, setActiveTab] = useState<"gym" | "progress" | "health">(
     "gym"
   );
   const [routines, setRoutines] = useState<RoutineWithBlocks[]>([]);
+  const [catalog, setCatalog] = useState<ExerciseCatalogItem[]>([]);
   const [latestWeights, setLatestWeights] = useState<
     Record<string, LatestWeightRow>
   >({});
@@ -64,27 +98,59 @@ export default function StudentGymPage() {
   const [activeBlockIdx, setActiveBlockIdx] = useState(0);
   const [currentRound, setCurrentRound] = useState(1);
   const [sessionId, setSessionId] = useState<string>("");
+  const [sessionStartedAt, setSessionStartedAt] = useState<number>(0);
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
 
-  useEffect(() => {
-    setSessionId(crypto.randomUUID());
-  }, []);
-
-  // Per-exercise live inputs & completion in current round
-  const [weights, setWeights] = useState<Record<string, number>>({});
-  const [reps, setReps] = useState<Record<string, number>>({});
-  const [checkedInRound, setCheckedInRound] = useState<Record<string, boolean>>(
+  // Persistent round & set completion across blocks (so peeking ahead NEVER loses progress!)
+  const [completedSets, setCompletedSets] = useState<Record<string, boolean>>(
     {}
   );
+  const [sessionLogs, setSessionLogs] = useState<WorkoutLog[]>([]);
+  const [sessionPRs, setSessionPRs] = useState<SessionPR[]>([]);
+  const [prKeys, setPrKeys] = useState<Record<string, boolean>>({});
+  const [showSummary, setShowSummary] = useState(false);
+
+  // Live exercise inputs (stored internally in kg for seamless kg <-> lb switching)
+  const [weightsKg, setWeightsKg] = useState<Record<string, number>>({});
+  const [reps, setReps] = useState<Record<string, number>>({});
+  const [rpeByEx, setRpeByEx] = useState<Record<string, number | null>>({});
+  const [noteByEx, setNoteByEx] = useState<Record<string, string>>({});
+  const [openExtrasExId, setOpenExtrasExId] = useState<string | null>(null);
+
+  // Temporary exercise swaps ("Máquina ocupada") -> maps block_exercise.id -> swapped catalog item
+  const [swappedExercises, setSwappedExercises] = useState<
+    Record<string, ExerciseCatalogItem>
+  >({});
+  const [swapTargetEx, setSwapTargetEx] = useState<BlockExercise | null>(null);
+
+  // Plate calculator modal
+  const [plateCalcWeight, setPlateCalcWeight] = useState<number | null>(null);
+
   const [savingExerciseId, setSavingExerciseId] = useState<string | null>(null);
+  const [markingWholeRound, setMarkingWholeRound] = useState(false);
   const [roundToast, setRoundToast] = useState<string | null>(null);
 
-  // Rest timer
+  // Silent rest timer (NO sound per user preference)
   const [restSecondsLeft, setRestSecondsLeft] = useState<number>(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Exercise photo/GIF modal
   const [previewExercise, setPreviewExercise] =
     useState<ExerciseCatalogItem | null>(null);
+
+  useEffect(() => {
+    setSessionId(crypto.randomUUID());
+    setSessionStartedAt(Date.now());
+  }, []);
+
+  // Session duration clock
+  useEffect(() => {
+    if (!sessionStartedAt || showSummary) return;
+    const id = setInterval(() => {
+      setElapsedSeconds(Math.floor((Date.now() - sessionStartedAt) / 1000));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [sessionStartedAt, showSummary]);
 
   const loadData = useCallback(async () => {
     if (!profile) return;
@@ -96,6 +162,7 @@ export default function StudentGymPage() {
         { data: latestData },
         { data: logsData },
         { data: healthData },
+        { data: catalogData },
       ] = await Promise.all([
         supabase
           .from("routines")
@@ -115,13 +182,17 @@ export default function StudentGymPage() {
           .select("*")
           .eq("student_id", profile.id)
           .order("performed_at", { ascending: false })
-          .limit(400),
+          .limit(500),
         supabase
           .from("health_metrics")
           .select("*")
           .eq("student_id", profile.id)
           .order("measured_at", { ascending: false })
           .limit(120),
+        supabase
+          .from("exercise_catalog")
+          .select("*")
+          .order("name", { ascending: true }),
       ]);
 
       const normalized = ((routinesData as RoutineWithBlocks[]) || []).map(
@@ -144,11 +215,11 @@ export default function StudentGymPage() {
       }
 
       setRoutines(normalized);
+      setCatalog((catalogData as ExerciseCatalogItem[]) || []);
       setLatestWeights(latestMap);
       setLogs((logsData as WorkoutLog[]) || []);
       setHealthMetrics((healthData as HealthMetric[]) || []);
 
-      // Pre-load weights & target reps from last session (or suggested weight)
       const initialWeights: Record<string, number> = {};
       const initialReps: Record<string, number> = {};
       for (const r of normalized) {
@@ -162,7 +233,7 @@ export default function StudentGymPage() {
         }
       }
 
-      setWeights((prev) => ({ ...initialWeights, ...prev }));
+      setWeightsKg((prev) => ({ ...initialWeights, ...prev }));
       setReps((prev) => ({ ...initialReps, ...prev }));
       setSelectedRoutineId((prev) => prev || normalized[0]?.id || "");
     } finally {
@@ -174,7 +245,7 @@ export default function StudentGymPage() {
     loadData();
   }, [loadData]);
 
-  // Countdown rest timer
+  // Silent countdown rest timer
   useEffect(() => {
     if (restSecondsLeft <= 0) {
       if (timerRef.current) clearInterval(timerRef.current);
@@ -189,7 +260,8 @@ export default function StudentGymPage() {
   }, [restSecondsLeft]);
 
   const activeRoutine = useMemo(
-    () => routines.find((r) => r.id === selectedRoutineId) || routines[0] || null,
+    () =>
+      routines.find((r) => r.id === selectedRoutineId) || routines[0] || null,
     [routines, selectedRoutineId]
   );
 
@@ -198,119 +270,279 @@ export default function StudentGymPage() {
     activeRoutine?.routine_blocks[0] ||
     null;
 
-  function adjustWeight(exerciseId: string, delta: number) {
-    setWeights((prev) => ({
+  // Historical bests by exercise name for PR detection
+  const historicalBests = useMemo(() => {
+    const map = new Map<string, { maxWeightKg: number; max1RMKg: number }>();
+    for (const l of logs) {
+      if (!l.completed) continue;
+      const w = Number(l.weight_kg) || 0;
+      const est = estimate1RMKg(w, Number(l.reps_completed) || 0);
+      const prev = map.get(l.exercise_name);
+      if (!prev) {
+        map.set(l.exercise_name, { maxWeightKg: w, max1RMKg: est });
+      } else {
+        map.set(l.exercise_name, {
+          maxWeightKg: Math.max(prev.maxWeightKg, w),
+          max1RMKg: Math.max(prev.max1RMKg, est),
+        });
+      }
+    }
+    return map;
+  }, [logs]);
+
+  const unit = profile?.weight_unit || "kg";
+  const weightStep = getWeightStep(unit);
+
+  function isRoundCompleted(block: BlockWithExercises, roundNum: number) {
+    if (block.block_exercises.length === 0) return false;
+    return block.block_exercises.every((ex) =>
+      Boolean(completedSets[setKey(block.id, roundNum, ex.id)])
+    );
+  }
+
+  function countCompletedRounds(block: BlockWithExercises) {
+    let count = 0;
+    for (let r = 1; r <= block.rounds; r++) {
+      if (isRoundCompleted(block, r)) count += 1;
+    }
+    return count;
+  }
+
+  function adjustDisplayWeight(exerciseId: string, deltaDisplay: number) {
+    setWeightsKg((prev) => {
+      const currentDisplay = kgToDisplay(prev[exerciseId] || 0, unit);
+      const nextDisplay = Math.max(0, currentDisplay + deltaDisplay);
+      return {
+        ...prev,
+        [exerciseId]: displayToKg(nextDisplay, unit),
+      };
+    });
+  }
+
+  function setDisplayWeight(exerciseId: string, displayVal: number) {
+    const safe = Math.max(0, Number(displayVal) || 0);
+    setWeightsKg((prev) => ({
       ...prev,
-      [exerciseId]: Math.max(0, Math.round(((prev[exerciseId] || 0) + delta) * 2) / 2),
+      [exerciseId]: displayToKg(safe, unit),
     }));
   }
 
+  async function saveExerciseSet(
+    ex: BlockExercise,
+    block: BlockWithExercises,
+    roundNum: number
+  ) {
+    if (!profile || !activeRoutine) return null;
+    const key = setKey(block.id, roundNum, ex.id);
+    if (completedSets[key]) return null;
+
+    const swapped = swappedExercises[ex.id];
+    const effectiveName = swapped ? swapped.name : ex.exercise_name;
+    const effectiveExerciseId = swapped ? swapped.id : ex.exercise_id;
+
+    const wKg = Number(weightsKg[ex.id] ?? 0);
+    const repsCompleted = Number(reps[ex.id] ?? ex.target_reps);
+    const rpeVal = rpeByEx[ex.id] ?? null;
+    const noteVal = noteByEx[ex.id]?.trim() || null;
+
+    const activeSessionId = sessionId || crypto.randomUUID();
+    if (!sessionId) setSessionId(activeSessionId);
+
+    // Check PR against historical best before updating logs
+    const prevBest = historicalBests.get(effectiveName);
+    const est1RM = estimate1RMKg(wKg, repsCompleted);
+    const isPR =
+      wKg > 0 &&
+      Boolean(prevBest) &&
+      (wKg > prevBest!.maxWeightKg || est1RM > prevBest!.max1RMKg + 0.5);
+
+    const supabase = createClient();
+    const { data: insertedLog, error } = await supabase
+      .from("workout_logs")
+      .insert({
+        student_id: profile.id,
+        routine_id: activeRoutine.id,
+        block_id: block.id,
+        block_exercise_id: ex.id,
+        exercise_id: effectiveExerciseId,
+        exercise_name: effectiveName,
+        session_type: activeRoutine.session_type,
+        workout_session_id: activeSessionId,
+        round_number: roundNum,
+        weight_kg: wKg,
+        reps_completed: repsCompleted,
+        rpe: rpeVal,
+        notes: noteVal,
+        completed: true,
+      })
+      .select("*")
+      .single();
+
+    if (error) throw error;
+
+    if (insertedLog) {
+      const logRow = insertedLog as WorkoutLog;
+      setLogs((prev) => [logRow, ...prev]);
+      setSessionLogs((prev) => [...prev, logRow]);
+      setLatestWeights((prev) => ({
+        ...prev,
+        [ex.id]: {
+          block_exercise_id: ex.id,
+          last_weight_kg: wKg,
+          last_reps_completed: repsCompleted,
+          last_performed_at: logRow.performed_at,
+        },
+      }));
+    }
+
+    if (isPR) {
+      setPrKeys((prev) => ({ ...prev, [key]: true }));
+      setSessionPRs((prev) => [
+        ...prev.filter((p) => p.exerciseName !== effectiveName),
+        {
+          exerciseName: effectiveName,
+          weightKg: wKg,
+          reps: repsCompleted,
+          est1RMKg: est1RM,
+        },
+      ]);
+    }
+
+    return { key, isPR };
+  }
+
+  function advanceAfterRoundDone(
+    block: BlockWithExercises,
+    roundNum: number,
+    nextCompleted: Record<string, boolean>
+  ) {
+    if (!activeRoutine) return;
+
+    // Find next incomplete round in current block
+    let nextIncompleteRound: number | null = null;
+    for (let r = roundNum + 1; r <= block.rounds; r++) {
+      const done = block.block_exercises.every((item) =>
+        Boolean(nextCompleted[setKey(block.id, r, item.id)])
+      );
+      if (!done) {
+        nextIncompleteRound = r;
+        break;
+      }
+    }
+
+    if (nextIncompleteRound !== null) {
+      setRoundToast(
+        `¡Vuelta ${roundNum} de ${block.rounds} completada! Pasando a Vuelta ${nextIncompleteRound}...`
+      );
+      if (block.rest_seconds && block.rest_seconds > 0) {
+        setRestSecondsLeft(block.rest_seconds);
+      }
+      setTimeout(() => {
+        setCurrentRound(nextIncompleteRound!);
+        setRoundToast(null);
+      }, 850);
+      return;
+    }
+
+    // Current block complete -> look for next incomplete block
+    const nextBlockIdx = activeRoutine.routine_blocks.findIndex((b, idx) => {
+      if (idx === activeBlockIdx) return false;
+      for (let r = 1; r <= b.rounds; r++) {
+        const done = b.block_exercises.every((item) =>
+          Boolean(nextCompleted[setKey(b.id, r, item.id)])
+        );
+        if (!done) return true;
+      }
+      return false;
+    });
+
+    if (nextBlockIdx !== -1) {
+      const nextBlock = activeRoutine.routine_blocks[nextBlockIdx];
+      setRoundToast(
+        `¡${block.name} terminado! Avanzando a ${nextBlock.name}...`
+      );
+      setTimeout(() => {
+        setActiveBlockIdx(nextBlockIdx);
+        setCurrentRound(1);
+        setRoundToast(null);
+      }, 1100);
+    } else {
+      setRoundToast(null);
+      setShowSummary(true);
+    }
+  }
+
   async function handleQuickCheck(ex: BlockExercise) {
-    if (!profile || !activeRoutine || !activeBlock) return;
-    if (checkedInRound[ex.id]) return;
+    if (!activeBlock) return;
+    const key = setKey(activeBlock.id, currentRound, ex.id);
+    if (completedSets[key]) return;
 
     setSavingExerciseId(ex.id);
     try {
-      const weightKg = Number(weights[ex.id] ?? 0);
-      const repsCompleted = Number(reps[ex.id] ?? ex.target_reps);
+      const res = await saveExerciseSet(ex, activeBlock, currentRound);
+      if (!res) return;
 
-      const activeSessionId = sessionId || crypto.randomUUID();
-      if (!sessionId) setSessionId(activeSessionId);
+      const nextCompleted = { ...completedSets, [res.key]: true };
+      setCompletedSets(nextCompleted);
 
-      const supabase = createClient();
-      const { data: insertedLog, error } = await supabase
-        .from("workout_logs")
-        .insert({
-          student_id: profile.id,
-          routine_id: activeRoutine.id,
-          block_id: activeBlock.id,
-          block_exercise_id: ex.id,
-          exercise_id: ex.exercise_id,
-          exercise_name: ex.exercise_name,
-          session_type: activeRoutine.session_type,
-          workout_session_id: activeSessionId,
-          round_number: currentRound,
-          weight_kg: weightKg,
-          reps_completed: repsCompleted,
-          completed: true,
-        })
-        .select("*")
-        .single();
-
-      if (error) throw error;
-
-      // Update local history & latest weight cache immediately
-      if (insertedLog) {
-        setLogs((prev) => [insertedLog as WorkoutLog, ...prev]);
-        setLatestWeights((prev) => ({
-          ...prev,
-          [ex.id]: {
-            block_exercise_id: ex.id,
-            last_weight_kg: weightKg,
-            last_reps_completed: repsCompleted,
-            last_performed_at: insertedLog.performed_at,
-          },
-        }));
-      }
-
-      const nextChecked = { ...checkedInRound, [ex.id]: true };
-      setCheckedInRound(nextChecked);
-
-      // Check if ALL exercises in this block are completed for the current round
-      const allDoneInRound = activeBlock.block_exercises.every(
-        (item) => nextChecked[item.id]
+      const allDoneInRound = activeBlock.block_exercises.every((item) =>
+        Boolean(nextCompleted[setKey(activeBlock.id, currentRound, item.id)])
       );
-
       if (allDoneInRound) {
-        const isLastRound = currentRound >= activeBlock.rounds;
-        const hasNextBlock =
-          activeBlockIdx + 1 < activeRoutine.routine_blocks.length;
-
-        if (!isLastRound) {
-          setRoundToast(
-            `¡Vuelta ${currentRound} de ${activeBlock.rounds} completada! Pasando a Vuelta ${currentRound + 1}...`
-          );
-          if (activeBlock.rest_seconds && activeBlock.rest_seconds > 0) {
-            setRestSecondsLeft(activeBlock.rest_seconds);
-          }
-          setTimeout(() => {
-            setCurrentRound((r) => r + 1);
-            setCheckedInRound({});
-            setRoundToast(null);
-          }, 900);
-        } else if (hasNextBlock) {
-          const nextBlock = activeRoutine.routine_blocks[activeBlockIdx + 1];
-          setRoundToast(
-            `¡${activeBlock.name} terminado! Avanzando a ${nextBlock.name}...`
-          );
-          setTimeout(() => {
-            setActiveBlockIdx((i) => i + 1);
-            setCurrentRound(1);
-            setCheckedInRound({});
-            setRoundToast(null);
-          }, 1200);
-        } else {
-          setRoundToast(
-            `¡Entrenamiento "${activeRoutine.title}" completado al 100%!`
-          );
-          setTimeout(() => {
-            setRoundToast(null);
-          }, 3500);
-        }
+        advanceAfterRoundDone(activeBlock, currentRound, nextCompleted);
       }
     } finally {
       setSavingExerciseId(null);
     }
   }
 
+  async function handleMarkWholeRoundDone() {
+    if (!activeBlock || markingWholeRound) return;
+    setMarkingWholeRound(true);
+    try {
+      const nextCompleted = { ...completedSets };
+      for (const ex of activeBlock.block_exercises) {
+        const key = setKey(activeBlock.id, currentRound, ex.id);
+        if (!nextCompleted[key]) {
+          const res = await saveExerciseSet(ex, activeBlock, currentRound);
+          if (res) nextCompleted[res.key] = true;
+        }
+      }
+      setCompletedSets(nextCompleted);
+      advanceAfterRoundDone(activeBlock, currentRound, nextCompleted);
+    } finally {
+      setMarkingWholeRound(false);
+    }
+  }
+
   function handleResetSession() {
     setSessionId(crypto.randomUUID());
+    setSessionStartedAt(Date.now());
+    setElapsedSeconds(0);
     setActiveBlockIdx(0);
     setCurrentRound(1);
-    setCheckedInRound({});
+    setCompletedSets({});
+    setSessionLogs([]);
+    setSessionPRs([]);
+    setPrKeys({});
+    setSwappedExercises({});
     setRestSecondsLeft(0);
     setRoundToast(null);
+    setShowSummary(false);
   }
+
+  // Candidate alternatives for "Máquina ocupada" swap modal
+  const swapCandidates = useMemo(() => {
+    if (!swapTargetEx) return [];
+    const targetMuscle =
+      swapTargetEx.exercise?.muscle_group ||
+      (swapTargetEx.muscle_group as MuscleGroup | null);
+    return catalog.filter(
+      (c) =>
+        c.id !== swapTargetEx.exercise_id &&
+        (!targetMuscle || c.muscle_group === targetMuscle)
+    );
+  }, [swapTargetEx, catalog]);
 
   if (authLoading || !profile) {
     return (
@@ -321,11 +553,30 @@ export default function StudentGymPage() {
   }
 
   const completedCountInRound = activeBlock
-    ? activeBlock.block_exercises.filter((ex) => checkedInRound[ex.id]).length
+    ? activeBlock.block_exercises.filter((ex) =>
+        Boolean(completedSets[setKey(activeBlock.id, currentRound, ex.id)])
+      ).length
     : 0;
+  const currentRoundAlreadyDone = activeBlock
+    ? isRoundCompleted(activeBlock, currentRound)
+    : false;
+
+  const totalSessionVolumeKg = sessionLogs.reduce(
+    (sum, l) => sum + (Number(l.weight_kg) || 0) * (Number(l.reps_completed) || 0),
+    0
+  );
+
+  const nextBlockPreview =
+    activeRoutine && activeBlockIdx + 1 < activeRoutine.routine_blocks.length
+      ? activeRoutine.routine_blocks[activeBlockIdx + 1]
+      : null;
 
   return (
-    <AppShell profile={profile} onSignOut={signOut}>
+    <AppShell
+      profile={profile}
+      onSignOut={signOut}
+      onChangeUnit={updateWeightUnit}
+    >
       <div className="space-y-5 pb-16">
         {/* Main Navigation Tabs */}
         <div className="grid grid-cols-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-1 text-xs">
@@ -372,7 +623,12 @@ export default function StudentGymPage() {
             <Loader2 className="h-6 w-6 animate-spin text-emerald-400" />
           </div>
         ) : activeTab === "progress" ? (
-          <StudentAnalyticsPanel logs={logs} healthMetrics={healthMetrics} />
+          <StudentAnalyticsPanel
+            logs={logs}
+            healthMetrics={healthMetrics}
+            weightUnit={unit}
+            catalog={catalog}
+          />
         ) : activeTab === "health" ? (
           <AppleHealthPanel profile={profile} onSaved={loadData} />
         ) : routines.length === 0 ? (
@@ -384,7 +640,7 @@ export default function StudentGymPage() {
             <p className="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
               {profile.role === "entrenador"
                 ? "Ve al botón 'Panel' arriba para crear tu primer Día de rutina y bloques, luego vuelve aquí para entrenarlo en Modo Gym."
-                : "Pide a tu entrenador que vincule tu correo y te asigne tus días y bloques de entrenamiento."}
+                : "Pide a tu entrenador que vincule tu correo o te comparta su enlace de invitación."}
             </p>
           </div>
         ) : (
@@ -402,8 +658,14 @@ export default function StudentGymPage() {
                       setSelectedRoutineId(r.id);
                       setActiveBlockIdx(0);
                       setCurrentRound(1);
-                      setCheckedInRound({});
+                      setCompletedSets({});
+                      setSessionLogs([]);
+                      setSessionPRs([]);
+                      setPrKeys({});
+                      setSwappedExercises({});
                       setSessionId(crypto.randomUUID());
+                      setSessionStartedAt(Date.now());
+                      setShowSummary(false);
                     }}
                     className={`shrink-0 rounded-2xl border px-4 py-2.5 text-left transition ${
                       isSelected
@@ -426,14 +688,14 @@ export default function StudentGymPage() {
               })}
             </div>
 
-            {/* Rest Timer Banner (when active) */}
+            {/* Silent Rest Timer Banner */}
             {restSecondsLeft > 0 && (
               <div className="flex items-center justify-between rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3">
                 <div className="flex items-center gap-2.5 text-amber-200">
-                  <Timer className="h-5 w-5 animate-pulse" />
+                  <Timer className="h-5 w-5" />
                   <div>
                     <p className="text-[11px] uppercase tracking-wide text-amber-300/80">
-                      Descanso entre vueltas
+                      Descanso visual (sin sonido)
                     </p>
                     <p className="text-lg font-black tabular-nums">
                       {Math.floor(restSecondsLeft / 60)}:
@@ -460,7 +722,7 @@ export default function StudentGymPage() {
               </div>
             )}
 
-            {/* Round transition celebration banner */}
+            {/* Round transition banner */}
             {roundToast && (
               <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-500/50 bg-emerald-500/20 px-4 py-3 text-sm font-semibold text-emerald-200">
                 <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
@@ -468,84 +730,170 @@ export default function StudentGymPage() {
               </div>
             )}
 
-            {/* Active Block Header Card */}
+            {/* Active Block + Round Progress Checklist + Peek-Ahead Control */}
             {activeRoutine && activeBlock && (
-              <section className="rounded-3xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-3">
-                <div className="flex items-center justify-between gap-2">
+              <section className="rounded-3xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-3.5">
+                <div className="flex items-start justify-between gap-2">
                   <div>
-                    <p className="text-xs font-semibold uppercase tracking-wider text-emerald-400">
-                      {activeBlock.name} — Vuelta {currentRound} de{" "}
-                      {activeBlock.rounds}
-                    </p>
-                    <h2 className="text-lg font-bold text-white">
+                    <div className="flex items-center gap-2">
+                      <p className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                        {activeBlock.name} · Vuelta {currentRound} de{" "}
+                        {activeBlock.rounds}
+                      </p>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-zinc-950 px-2 py-0.5 text-[10px] font-mono text-zinc-400 border border-zinc-800">
+                        <Clock className="h-3 w-3" />
+                        {Math.floor(elapsedSeconds / 60)}:
+                        {String(elapsedSeconds % 60).padStart(2, "0")}
+                      </span>
+                    </div>
+                    <h2 className="mt-0.5 text-lg font-bold text-white">
                       {activeRoutine.title}
                     </h2>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleResetSession}
-                    title="Reiniciar sesión"
-                    className="inline-flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-400 hover:text-white"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Reiniciar</span>
-                  </button>
-                </div>
-
-                {/* Round progress bars */}
-                <div className="flex gap-1.5">
-                  {Array.from({ length: activeBlock.rounds }).map((_, i) => {
-                    const roundNum = i + 1;
-                    const isPast = roundNum < currentRound;
-                    const isCurrent = roundNum === currentRound;
-                    return (
+                  <div className="flex items-center gap-1.5">
+                    {sessionLogs.length > 0 && (
                       <button
-                        key={roundNum}
                         type="button"
-                        onClick={() => {
-                          setCurrentRound(roundNum);
-                          setCheckedInRound({});
-                        }}
-                        className={`h-2 flex-1 rounded-full transition ${
-                          isPast
-                            ? "bg-emerald-500"
-                            : isCurrent
-                              ? "bg-emerald-400/70"
-                              : "bg-zinc-800"
-                        }`}
-                        title={`Ir a Vuelta ${roundNum}`}
-                      />
-                    );
-                  })}
-                </div>
-
-                {/* Block switcher pills */}
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <div className="flex gap-1.5 overflow-x-auto">
-                    {activeRoutine.routine_blocks.map((b, idx) => (
-                      <button
-                        key={b.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveBlockIdx(idx);
-                          setCurrentRound(1);
-                          setCheckedInRound({});
-                        }}
-                        className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold border transition ${
-                          idx === activeBlockIdx
-                            ? "border-emerald-500 bg-emerald-500/20 text-emerald-200"
-                            : "border-zinc-800 bg-zinc-950 text-zinc-400"
-                        }`}
+                        onClick={() => setShowSummary(true)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25"
                       >
-                        {b.name} ({b.rounds}v)
+                        <Flag className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">Terminar</span>
                       </button>
-                    ))}
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleResetSession}
+                      title="Reiniciar sesión"
+                      className="inline-flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-950 p-2 text-xs text-zinc-400 hover:text-white"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    </button>
                   </div>
-                  <span className="shrink-0 text-xs text-zinc-400">
-                    {completedCountInRound}/{activeBlock.block_exercises.length}{" "}
-                    listos
-                  </span>
+                </div>
+
+                {/* Block switcher with live completed rounds count (inspect any block without losing progress!) */}
+                <div className="space-y-1.5">
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
+                    Mapa del día (toca para ver qué viene o volver):
+                  </p>
+                  <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                    {activeRoutine.routine_blocks.map((b, idx) => {
+                      const doneR = countCompletedRounds(b);
+                      const blockComplete = doneR === b.rounds && b.rounds > 0;
+                      return (
+                        <button
+                          key={b.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveBlockIdx(idx);
+                            // Jump to first incomplete round in that block, or round 1
+                            let firstPending = 1;
+                            for (let r = 1; r <= b.rounds; r++) {
+                              if (!isRoundCompleted(b, r)) {
+                                firstPending = r;
+                                break;
+                              }
+                            }
+                            setCurrentRound(firstPending);
+                          }}
+                          className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold border transition ${
+                            idx === activeBlockIdx
+                              ? "border-emerald-500 bg-emerald-500/20 text-emerald-200"
+                              : blockComplete
+                                ? "border-emerald-500/40 bg-emerald-950/30 text-emerald-300"
+                                : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200"
+                          }`}
+                        >
+                          {blockComplete && (
+                            <Check className="h-3.5 w-3.5 text-emerald-400" />
+                          )}
+                          <span>{b.name}</span>
+                          <span className="rounded bg-zinc-900/90 px-1.5 py-0.5 text-[10px] font-mono">
+                            {doneR}/{b.rounds}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Clickable Round Checklist Pills (V1, V2, V3, V4) */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-zinc-400">
+                      Control de vueltas ({activeBlock.name}):
+                    </span>
+                    <span className="text-zinc-300 font-semibold">
+                      {completedCountInRound}/
+                      {activeBlock.block_exercises.length} ejercicios en V
+                      {currentRound}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
+                    {Array.from({ length: activeBlock.rounds }).map((_, i) => {
+                      const roundNum = i + 1;
+                      const roundDone = isRoundCompleted(activeBlock, roundNum);
+                      const isCurrent = roundNum === currentRound;
+                      return (
+                        <button
+                          key={roundNum}
+                          type="button"
+                          onClick={() => setCurrentRound(roundNum)}
+                          className={`flex items-center justify-center gap-1 rounded-xl border py-2 text-xs font-bold transition ${
+                            roundDone
+                              ? isCurrent
+                                ? "border-emerald-400 bg-emerald-500 text-zinc-950"
+                                : "border-emerald-500/50 bg-emerald-500/20 text-emerald-300"
+                              : isCurrent
+                                ? "border-sky-400 bg-sky-500/20 text-sky-200"
+                                : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-white"
+                          }`}
+                        >
+                          {roundDone && <Check className="h-3.5 w-3.5" />}
+                          <span>V{roundNum}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Quick "Mark entire round done" button + Next block peek */}
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {!currentRoundAlreadyDone &&
+                      activeBlock.block_exercises.length > 0 && (
+                        <button
+                          type="button"
+                          disabled={markingWholeRound}
+                          onClick={handleMarkWholeRoundDone}
+                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-60 transition"
+                        >
+                          {markingWholeRound ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <CheckCheck className="h-4 w-4" />
+                          )}
+                          <span>
+                            Marcar Vuelta {currentRound} completa ✓
+                          </span>
+                        </button>
+                      )}
+
+                    {nextBlockPreview && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveBlockIdx(activeBlockIdx + 1);
+                          setCurrentRound(1);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs font-semibold text-zinc-300 hover:text-white"
+                      >
+                        <span>Ver {nextBlockPreview.name}</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </section>
             )}
@@ -559,11 +907,23 @@ export default function StudentGymPage() {
                   </p>
                 ) : (
                   activeBlock.block_exercises.map((ex) => {
-                    const isDone = Boolean(checkedInRound[ex.id]);
+                    const key = setKey(activeBlock.id, currentRound, ex.id);
+                    const isDone = Boolean(completedSets[key]);
+                    const isPR = Boolean(prKeys[key]);
                     const isSaving = savingExerciseId === ex.id;
+                    const swapped = swappedExercises[ex.id];
+                    const activeMedia = swapped || ex.exercise;
+                    const displayName = swapped
+                      ? swapped.name
+                      : ex.exercise_name;
                     const last = latestWeights[ex.id];
-                    const currentWeight = weights[ex.id] ?? 0;
+                    const currentWeightDisplay = kgToDisplay(
+                      weightsKg[ex.id] ?? 0,
+                      unit
+                    );
                     const currentReps = reps[ex.id] ?? ex.target_reps;
+                    const extrasOpen = openExtrasExId === ex.id;
+                    const currentRpe = rpeByEx[ex.id] ?? null;
 
                     return (
                       <div
@@ -574,49 +934,72 @@ export default function StudentGymPage() {
                             : "border-zinc-800 bg-zinc-900/80"
                         }`}
                       >
-                        {/* Top row: Thumbnail + Title + Check button */}
+                        {/* Top row: Thumbnail + Title + Check */}
                         <div className="flex items-center gap-3">
-                          {ex.exercise && (
+                          {activeMedia && (
                             <button
                               type="button"
-                              onClick={() => setPreviewExercise(ex.exercise!)}
+                              onClick={() => setPreviewExercise(activeMedia)}
                               title="Ver foto / animación del movimiento"
                               className="shrink-0"
                             >
                               <ExerciseMediaPreview
-                                name={ex.exercise_name}
-                                imageStartUrl={ex.exercise.image_start_url}
-                                imageEndUrl={ex.exercise.image_end_url}
-                                gifUrl={ex.exercise.gif_url}
+                                name={displayName}
+                                imageStartUrl={activeMedia.image_start_url}
+                                imageEndUrl={activeMedia.image_end_url}
+                                gifUrl={activeMedia.gif_url}
                                 compact
                               />
                             </button>
                           )}
 
                           <div className="min-w-0 flex-1">
-                            <h3 className="text-base font-bold text-white leading-snug">
-                              {ex.exercise_name}
-                            </h3>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <h3 className="text-base font-bold text-white leading-snug">
+                                {displayName}
+                              </h3>
+                              {swapped && (
+                                <span className="rounded-md bg-sky-500/15 border border-sky-500/40 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                                  Sustituido
+                                </span>
+                              )}
+                              {isPR && (
+                                <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/20 border border-amber-400/50 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                                  <Trophy className="h-3 w-3" />
+                                  ¡Nuevo PR!
+                                </span>
+                              )}
+                            </div>
+
                             <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
                               <span className="rounded-md bg-zinc-800 px-2 py-0.5 font-semibold text-emerald-300">
                                 Obj: {ex.target_reps} reps
                               </span>
                               {last ? (
                                 <span className="text-zinc-400">
-                                  Última vez:{" "}
+                                  Última:{" "}
                                   <strong className="text-zinc-200">
-                                    {last.last_weight_kg} kg
+                                    {formatWeight(last.last_weight_kg, unit)}
                                   </strong>
                                 </span>
                               ) : ex.suggested_weight_kg != null ? (
                                 <span className="text-zinc-400">
                                   Sugerido:{" "}
                                   <strong className="text-zinc-200">
-                                    {ex.suggested_weight_kg} kg
+                                    {formatWeight(
+                                      ex.suggested_weight_kg,
+                                      unit
+                                    )}
                                   </strong>
                                 </span>
                               ) : null}
                             </div>
+
+                            {ex.notes && (
+                              <p className="mt-1.5 rounded-lg bg-zinc-950/70 px-2.5 py-1 text-[11px] text-amber-200/90 border border-amber-500/20">
+                                Coach: {ex.notes}
+                              </p>
+                            )}
                           </div>
 
                           {/* Giant Quick Check Button */}
@@ -624,7 +1007,7 @@ export default function StudentGymPage() {
                             type="button"
                             disabled={isDone || isSaving}
                             onClick={() => handleQuickCheck(ex)}
-                            aria-label={`Completar ${ex.exercise_name}`}
+                            aria-label={`Completar ${displayName}`}
                             className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border-2 font-bold transition active:scale-95 ${
                               isDone
                                 ? "border-emerald-400 bg-emerald-500 text-zinc-950"
@@ -639,13 +1022,15 @@ export default function StudentGymPage() {
                           </button>
                         </div>
 
-                        {/* Bottom row: Big Weight Controls + Reps */}
-                        <div className="mt-4 grid grid-cols-12 gap-2.5">
+                        {/* Middle row: Weight + Reps */}
+                        <div className="mt-3.5 grid grid-cols-12 gap-2.5">
                           <div className="col-span-8 flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-950 p-1.5">
                             <button
                               type="button"
                               disabled={isDone}
-                              onClick={() => adjustWeight(ex.id, -2.5)}
+                              onClick={() =>
+                                adjustDisplayWeight(ex.id, -weightStep)
+                              }
                               className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-900 text-zinc-200 hover:bg-zinc-800 disabled:opacity-40"
                             >
                               <Minus className="h-4 w-4" />
@@ -654,28 +1039,27 @@ export default function StudentGymPage() {
                               <input
                                 type="number"
                                 min={0}
-                                step={0.5}
+                                step={unit === "lb" ? 5 : 0.5}
                                 disabled={isDone}
-                                value={currentWeight}
+                                value={currentWeightDisplay}
                                 onChange={(e) =>
-                                  setWeights((prev) => ({
-                                    ...prev,
-                                    [ex.id]: Math.max(
-                                      0,
-                                      Number(e.target.value) || 0
-                                    ),
-                                  }))
+                                  setDisplayWeight(
+                                    ex.id,
+                                    Number(e.target.value)
+                                  )
                                 }
                                 className="w-16 bg-transparent text-center text-xl font-black text-white outline-none tabular-nums"
                               />
                               <span className="text-xs font-semibold text-zinc-500">
-                                kg
+                                {unit}
                               </span>
                             </div>
                             <button
                               type="button"
                               disabled={isDone}
-                              onClick={() => adjustWeight(ex.id, 2.5)}
+                              onClick={() =>
+                                adjustDisplayWeight(ex.id, weightStep)
+                              }
                               className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-900 text-zinc-200 hover:bg-zinc-800 disabled:opacity-40"
                             >
                               <Plus className="h-4 w-4" />
@@ -704,6 +1088,98 @@ export default function StudentGymPage() {
                             />
                           </div>
                         </div>
+
+                        {/* Action bar: Plate calc, Swap ("máquina ocupada"), RPE/Nota */}
+                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPlateCalcWeight(currentWeightDisplay)
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-zinc-300 hover:text-white"
+                            >
+                              <Disc3 className="h-3.5 w-3.5 text-emerald-400" />
+                              <span>Discos</span>
+                            </button>
+
+                            {!isDone && (
+                              <button
+                                type="button"
+                                onClick={() => setSwapTargetEx(ex)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-zinc-300 hover:text-white"
+                              >
+                                <RefreshCw className="h-3.5 w-3.5 text-sky-400" />
+                                <span>Cambiar</span>
+                              </button>
+                            )}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOpenExtrasExId(extrasOpen ? null : ex.id)
+                            }
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 transition ${
+                              currentRpe || noteByEx[ex.id]
+                                ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+                                : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-white"
+                            }`}
+                          >
+                            <MessageSquare className="h-3.5 w-3.5" />
+                            <span>
+                              {currentRpe ? `RPE ${currentRpe}` : "RPE / Nota"}
+                            </span>
+                          </button>
+                        </div>
+
+                        {/* Collapsible RPE & Note */}
+                        {extrasOpen && (
+                          <div className="mt-2.5 space-y-2 rounded-xl border border-zinc-800 bg-zinc-950/80 p-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] text-zinc-400">
+                                Esfuerzo percibido (RPE):
+                              </span>
+                              <div className="flex gap-1">
+                                {[7, 8, 9, 10].map((val) => (
+                                  <button
+                                    key={val}
+                                    type="button"
+                                    disabled={isDone}
+                                    onClick={() =>
+                                      setRpeByEx((prev) => ({
+                                        ...prev,
+                                        [ex.id]:
+                                          prev[ex.id] === val ? null : val,
+                                      }))
+                                    }
+                                    className={`rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
+                                      currentRpe === val
+                                        ? "border-amber-400 bg-amber-400/20 text-amber-200"
+                                        : "border-zinc-800 bg-zinc-900 text-zinc-400"
+                                    }`}
+                                  >
+                                    {val}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
+                            <input
+                              type="text"
+                              disabled={isDone}
+                              value={noteByEx[ex.id] || ""}
+                              onChange={(e) =>
+                                setNoteByEx((prev) => ({
+                                  ...prev,
+                                  [ex.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="Nota para tu entrenador (ej: subí cómodo, molestia leve...)"
+                              className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-500"
+                            />
+                          </div>
+                        )}
                       </div>
                     );
                   })
@@ -713,6 +1189,186 @@ export default function StudentGymPage() {
           </div>
         )}
       </div>
+
+      {/* Post-Workout Summary Modal */}
+      {showSummary && activeRoutine && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+          onClick={() => setShowSummary(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl border border-emerald-500/40 bg-zinc-950 p-6 space-y-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="text-center space-y-2">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">
+                <Trophy className="h-7 w-7" />
+              </div>
+              <h2 className="text-xl font-black text-white">
+                ¡Sesión Completada!
+              </h2>
+              <p className="text-xs text-zinc-400">{activeRoutine.title}</p>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5 text-center">
+              <div className="rounded-2xl border border-zinc-800 bg-zinc-900 p-3">
+                <p className="text-[10px] uppercase text-zinc-500">Duración</p>
+                <p className="mt-1 text-base font-black text-white tabular-nums">
+                  {Math.floor(elapsedSeconds / 60)}:
+                  {String(elapsedSeconds % 60).padStart(2, "0")}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-zinc-800 bg-zinc-900 p-3">
+                <p className="text-[10px] uppercase text-zinc-500">Series</p>
+                <p className="mt-1 text-base font-black text-emerald-400">
+                  {sessionLogs.length}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-zinc-800 bg-zinc-900 p-3">
+                <p className="text-[10px] uppercase text-zinc-500">Volumen</p>
+                <p className="mt-1 text-base font-black text-sky-400">
+                  {Math.round(kgToDisplay(totalSessionVolumeKg, unit))}{" "}
+                  {unit}
+                </p>
+              </div>
+            </div>
+
+            {sessionPRs.length > 0 && (
+              <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3.5 space-y-2">
+                <p className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
+                  <Trophy className="h-4 w-4" />
+                  <span>Récords Personales hoy ({sessionPRs.length})</span>
+                </p>
+                {sessionPRs.map((pr) => (
+                  <div
+                    key={pr.exerciseName}
+                    className="flex items-center justify-between text-xs text-amber-100"
+                  >
+                    <span className="truncate">{pr.exerciseName}</span>
+                    <span className="shrink-0 font-bold">
+                      {formatWeight(pr.weightKg, unit)} × {pr.reps}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowSummary(false)}
+                className="flex-1 rounded-xl border border-zinc-800 bg-zinc-900 py-3 text-xs font-semibold text-zinc-300"
+              >
+                Seguir editando
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSummary(false);
+                  setActiveTab("progress");
+                }}
+                className="flex-1 rounded-xl bg-emerald-500 py-3 text-xs font-bold text-zinc-950 hover:bg-emerald-400"
+              >
+                Ver Mi Progreso
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Swap Exercise Modal ("Máquina ocupada") */}
+      {swapTargetEx && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-4 backdrop-blur-sm"
+          onClick={() => setSwapTargetEx(null)}
+        >
+          <div
+            className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-zinc-800 bg-zinc-950"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
+              <div>
+                <h3 className="text-sm font-bold text-white">
+                  Cambiar ejercicio (solo para hoy)
+                </h3>
+                <p className="text-xs text-zinc-400">
+                  Alternativas para{" "}
+                  {swapTargetEx.exercise?.muscle_group
+                    ? MUSCLE_GROUP_LABELS[swapTargetEx.exercise.muscle_group]
+                    : "este músculo"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSwapTargetEx(null)}
+                className="rounded-lg border border-zinc-800 p-1.5 text-zinc-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-2">
+              {swappedExercises[swapTargetEx.id] && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSwappedExercises((prev) => {
+                      const next = { ...prev };
+                      delete next[swapTargetEx.id];
+                      return next;
+                    });
+                    setSwapTargetEx(null);
+                  }}
+                  className="w-full rounded-xl border border-amber-500/40 bg-amber-500/10 py-2 text-xs font-semibold text-amber-200"
+                >
+                  Restaurar original: {swapTargetEx.exercise_name}
+                </button>
+              )}
+
+              {swapCandidates.map((cand) => (
+                <button
+                  key={cand.id}
+                  type="button"
+                  onClick={() => {
+                    setSwappedExercises((prev) => ({
+                      ...prev,
+                      [swapTargetEx.id]: cand,
+                    }));
+                    setSwapTargetEx(null);
+                  }}
+                  className="flex w-full items-center gap-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-2.5 text-left hover:border-emerald-500/50 transition"
+                >
+                  <ExerciseMediaPreview
+                    name={cand.name}
+                    imageStartUrl={cand.image_start_url}
+                    imageEndUrl={cand.image_end_url}
+                    gifUrl={cand.gif_url}
+                    compact
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-white">
+                      {cand.name}
+                    </p>
+                    <p className="text-[11px] text-zinc-400">
+                      {MUSCLE_GROUP_LABELS[cand.muscle_group]}
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Plate Calculator Modal */}
+      {plateCalcWeight !== null && (
+        <PlateCalculatorModal
+          open={plateCalcWeight !== null}
+          initialWeight={plateCalcWeight}
+          unit={unit}
+          onClose={() => setPlateCalcWeight(null)}
+        />
+      )}
 
       {/* Exercise Photo / GIF Modal */}
       {previewExercise && (
