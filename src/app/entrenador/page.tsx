@@ -20,6 +20,8 @@ import {
   MessageCircle,
   Plus,
   Send,
+  Shuffle,
+  Sparkles,
   Trash2,
   UserPlus,
   Users,
@@ -27,7 +29,11 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useProfile } from "@/lib/useProfile";
-import { SESSION_TYPE_META } from "@/lib/labels";
+import { EQUIPMENT_LABELS, SESSION_TYPE_META } from "@/lib/labels";
+import {
+  getSmartExerciseVariants,
+  pickBestVariationForDay,
+} from "@/lib/exerciseVariants";
 import { displayToKg, kgToDisplay } from "@/lib/units";
 import { AppShell } from "@/components/AppShell";
 import { ExerciseMediaPreview } from "@/components/ExerciseMediaPreview";
@@ -136,6 +142,15 @@ export default function TrainerDashboardPage() {
   const [browseCatalogOpen, setBrowseCatalogOpen] = useState(false);
   const [previewExercise, setPreviewExercise] =
     useState<ExerciseCatalogItem | null>(null);
+
+  // Smart exercise variation modals (single exercise OR whole day)
+  const [varyExerciseTarget, setVaryExerciseTarget] =
+    useState<BlockExercise | null>(null);
+  const [varyDayModal, setVaryDayModal] = useState<{
+    routine: RoutineWithBlocks;
+    proposals: Record<string, ExerciseCatalogItem | null>;
+  } | null>(null);
+  const [applyingDayVariation, setApplyingDayVariation] = useState(false);
 
   useEffect(() => {
     if (!authLoading && profile && profile.role !== "entrenador") {
@@ -586,12 +601,126 @@ export default function TrainerDashboardPage() {
   async function handleUpdateBlockExercise(
     id: string,
     patch: Partial<
-      Pick<BlockExercise, "target_reps" | "suggested_weight_kg" | "notes">
+      Pick<
+        BlockExercise,
+        "target_reps" | "suggested_weight_kg" | "notes" | "exercise_id" | "exercise_name" | "muscle_group"
+      >
     >
   ) {
     const supabase = createClient();
     await supabase.from("block_exercises").update(patch).eq("id", id);
     await refreshAllLists();
+  }
+
+  function handleOpenVaryDay(routine: RoutineWithBlocks) {
+    const allEx = routine.routine_blocks.flatMap((b) =>
+      b.block_exercises.map((ex) => ({
+        id: ex.id,
+        exercise_id: ex.exercise_id,
+        exercise_name: ex.exercise_name,
+        muscle_group: ex.exercise?.muscle_group || ex.muscle_group,
+        equipment: ex.exercise?.equipment || null,
+      }))
+    );
+    const proposals = pickBestVariationForDay(catalog, allEx);
+    setVaryDayModal({ routine, proposals });
+  }
+
+  async function handleApplyDayVariation(mode: "replace" | "create_copy") {
+    if (!profile || !varyDayModal) return;
+    setApplyingDayVariation(true);
+    try {
+      const supabase = createClient();
+      const { routine, proposals } = varyDayModal;
+
+      if (mode === "replace") {
+        const updates: PromiseLike<unknown>[] = [];
+        for (const block of routine.routine_blocks) {
+          for (const ex of block.block_exercises) {
+            const replacement = proposals[ex.id];
+            if (replacement) {
+              updates.push(
+                supabase
+                  .from("block_exercises")
+                  .update({
+                    exercise_id: replacement.id,
+                    exercise_name: replacement.name,
+                    muscle_group: replacement.muscle_group,
+                  })
+                  .eq("id", ex.id)
+              );
+            }
+          }
+        }
+        await Promise.all(updates);
+        setVaryDayModal(null);
+        await refreshAllLists();
+        flashToast(
+          `¡Rutina "${routine.title}" variada con ejercicios equivalentes manteniendo la misma base!`
+        );
+      } else {
+        // Create a brand-new rotated version (e.g. "Tren Superior — Fuerza (Variante B)")
+        const { data: newRoutine, error } = await supabase
+          .from("routines")
+          .insert({
+            student_id: routine.student_id,
+            trainer_id: profile.id,
+            title: `${routine.title} (Variante B)`,
+            day_number: (routine.day_number || 1) + 1,
+            session_type: routine.session_type,
+            notes: routine.notes,
+            is_active: true,
+            is_template: routine.is_template,
+            template_group: routine.template_group,
+          })
+          .select("*")
+          .single();
+
+        if (error || !newRoutine) throw error || new Error("No se pudo crear la variante");
+
+        for (const block of routine.routine_blocks) {
+          const { data: newBlock } = await supabase
+            .from("routine_blocks")
+            .insert({
+              routine_id: newRoutine.id,
+              name: block.name,
+              order_index: block.order_index,
+              rounds: block.rounds,
+              rest_seconds: block.rest_seconds,
+              notes: block.notes,
+            })
+            .select("*")
+            .single();
+
+          if (newBlock && block.block_exercises.length > 0) {
+            await supabase.from("block_exercises").insert(
+              block.block_exercises.map((ex) => {
+                const rep = proposals[ex.id];
+                return {
+                  block_id: newBlock.id,
+                  exercise_id: rep ? rep.id : ex.exercise_id,
+                  exercise_name: rep ? rep.name : ex.exercise_name,
+                  muscle_group: rep ? rep.muscle_group : ex.muscle_group,
+                  order_index: ex.order_index,
+                  target_reps: ex.target_reps,
+                  suggested_weight_kg: ex.suggested_weight_kg,
+                  notes: ex.notes,
+                };
+              })
+            );
+          }
+        }
+
+        setVaryDayModal(null);
+        setExpandedRoutineId(newRoutine.id);
+        await refreshAllLists();
+        flashToast(
+          `¡Creada "${newRoutine.title}" con variantes equivalentes manteniendo intacta la rutina original!`
+        );
+      }
+    } finally {
+      setApplyingDayVariation(false);
+    }
   }
 
   async function handleDeleteBlockExercise(id: string) {
@@ -1066,6 +1195,15 @@ export default function TrainerDashboardPage() {
                       </button>
 
                       <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenVaryDay(routine)}
+                          title="Variar ejercicios del día (mismo músculo, otro equipo)"
+                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-400/10 px-2 text-[11px] font-bold text-amber-300 hover:bg-amber-400/20 transition"
+                        >
+                          <Shuffle className="h-3.5 w-3.5" />
+                          <span className="hidden sm:inline">Variar</span>
+                        </button>
                         {!routine.is_template && (
                           <button
                             type="button"
@@ -1327,6 +1465,20 @@ export default function TrainerDashboardPage() {
                                           />
                                           <span>{unit}</span>
                                         </label>
+
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setVaryExerciseTarget(ex)
+                                          }
+                                          title="Cambiar por otro ejercicio equivalente (ej. barra → mancuernas)"
+                                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-400/10 px-2 text-[11px] font-semibold text-amber-300 hover:bg-amber-400/20 transition"
+                                        >
+                                          <Shuffle className="h-3.5 w-3.5" />
+                                          <span className="hidden sm:inline">
+                                            Variar
+                                          </span>
+                                        </button>
 
                                         <button
                                           type="button"
@@ -1597,6 +1749,195 @@ export default function TrainerDashboardPage() {
                 ? "Guardando..."
                 : `Guardar en Base ${saveAsTemplateGroup}`}
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Single-Exercise Smart Variant Modal */}
+      {varyExerciseTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-4 backdrop-blur-sm"
+          onClick={() => setVaryExerciseTarget(null)}
+        >
+          <div
+            className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-zinc-800 bg-zinc-950 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-zinc-800 px-5 py-4">
+              <div>
+                <h3 className="flex items-center gap-1.5 text-sm font-bold text-white">
+                  <Shuffle className="h-4 w-4 text-amber-400" />
+                  <span>Variar ejercicio (mismo músculo, otro estilo)</span>
+                </h3>
+                <p className="mt-0.5 text-xs text-zinc-400">
+                  Reemplazar{" "}
+                  <strong className="text-zinc-200">
+                    {varyExerciseTarget.exercise_name}
+                  </strong>{" "}
+                  manteniendo reps y bloque
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVaryExerciseTarget(null)}
+                className="rounded-lg border border-zinc-800 p-1.5 text-zinc-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-2">
+              {getSmartExerciseVariants(catalog, {
+                exerciseId: varyExerciseTarget.exercise_id,
+                name: varyExerciseTarget.exercise_name,
+                muscleGroup:
+                  varyExerciseTarget.exercise?.muscle_group ||
+                  varyExerciseTarget.muscle_group,
+                equipment: varyExerciseTarget.exercise?.equipment || null,
+              }).map((v) => (
+                <button
+                  key={v.exercise.id}
+                  type="button"
+                  onClick={async () => {
+                    await handleUpdateBlockExercise(varyExerciseTarget.id, {
+                      exercise_id: v.exercise.id,
+                      exercise_name: v.exercise.name,
+                      muscle_group: v.exercise.muscle_group,
+                    });
+                    setVaryExerciseTarget(null);
+                    flashToast(`Cambiado a "${v.exercise.name}".`);
+                  }}
+                  className={`flex w-full items-center gap-3 rounded-2xl border p-2.5 text-left transition ${
+                    v.tier === "exact_other_equip"
+                      ? "border-amber-400/40 bg-amber-400/5 hover:border-amber-400"
+                      : "border-zinc-800 bg-zinc-900/70 hover:border-emerald-500/60"
+                  }`}
+                >
+                  <ExerciseMediaPreview
+                    name={v.exercise.name}
+                    imageStartUrl={v.exercise.image_start_url}
+                    imageEndUrl={v.exercise.image_end_url}
+                    gifUrl={v.exercise.gif_url}
+                    compact
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-white">
+                      {v.exercise.name}
+                    </p>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+                      <span
+                        className={`rounded-md px-2 py-0.5 font-bold ${
+                          v.tier === "exact_other_equip"
+                            ? "bg-amber-400/20 text-amber-300 border border-amber-400/40"
+                            : "bg-zinc-800 text-zinc-300"
+                        }`}
+                      >
+                        {v.tier === "exact_other_equip" ? "★ " : ""}
+                        {v.badgeLabel}
+                      </span>
+                      <span className="rounded-md bg-zinc-950 border border-zinc-800 px-2 py-0.5 text-zinc-400">
+                        {EQUIPMENT_LABELS[v.exercise.equipment]}
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Full-Day Smart Variation Modal */}
+      {varyDayModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 p-0 sm:p-4 backdrop-blur-sm"
+          onClick={() => setVaryDayModal(null)}
+        >
+          <div
+            className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-amber-400/40 bg-zinc-950 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-zinc-800 px-5 py-4">
+              <div>
+                <h3 className="flex items-center gap-1.5 text-sm font-bold text-white">
+                  <Sparkles className="h-4 w-4 text-amber-400" />
+                  <span>Variar Día manteniendo la misma base</span>
+                </h3>
+                <p className="mt-0.5 text-xs text-zinc-400">
+                  Mismos músculos y bloques de{" "}
+                  <strong className="text-white">
+                    {varyDayModal.routine.title}
+                  </strong>
+                  , rotando el equipo (barra ↔ mancuernas ↔ máquina ↔ polea).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVaryDayModal(null)}
+                className="rounded-lg border border-zinc-800 p-1.5 text-zinc-400 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {varyDayModal.routine.routine_blocks.map((block) => (
+                <div
+                  key={block.id}
+                  className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-3 space-y-2"
+                >
+                  <p className="text-xs font-bold text-amber-300">
+                    {block.name} ({block.rounds} vueltas)
+                  </p>
+                  {block.block_exercises.map((ex) => {
+                    const prop = varyDayModal.proposals[ex.id];
+                    return (
+                      <div
+                        key={ex.id}
+                        className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-2.5 text-xs space-y-1"
+                      >
+                        <p className="text-zinc-500 line-through">
+                          {ex.exercise_name}
+                        </p>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-bold text-white">
+                            → {prop ? prop.name : ex.exercise_name}
+                          </p>
+                          {prop && (
+                            <span className="shrink-0 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                              {EQUIPMENT_LABELS[prop.equipment]}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2 border-t border-zinc-800 p-4">
+              <button
+                type="button"
+                disabled={applyingDayVariation}
+                onClick={() => handleApplyDayVariation("create_copy")}
+                className="flex-1 rounded-xl bg-amber-400 py-2.5 text-xs font-bold text-zinc-950 hover:bg-amber-300 disabled:opacity-60"
+              >
+                {applyingDayVariation
+                  ? "Creando..."
+                  : "Crear como Día Variante B (conservar original)"}
+              </button>
+              <button
+                type="button"
+                disabled={applyingDayVariation}
+                onClick={() => handleApplyDayVariation("replace")}
+                className="flex-1 rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-white hover:bg-emerald-400 disabled:opacity-60"
+              >
+                {applyingDayVariation
+                  ? "Aplicando..."
+                  : "Reemplazar en este mismo Día"}
+              </button>
+            </div>
           </div>
         </div>
       )}

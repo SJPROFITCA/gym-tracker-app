@@ -29,7 +29,12 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useProfile } from "@/lib/useProfile";
-import { MUSCLE_GROUP_LABELS, SESSION_TYPE_META } from "@/lib/labels";
+import {
+  EQUIPMENT_LABELS,
+  MUSCLE_GROUP_LABELS,
+  SESSION_TYPE_META,
+} from "@/lib/labels";
+import { getSmartExerciseVariants } from "@/lib/exerciseVariants";
 import {
   enqueueOfflineLog,
   flushOfflineQueue,
@@ -613,18 +618,21 @@ export default function StudentGymPage() {
     setShowSummary(false);
   }
 
-  // Candidate alternatives for "Máquina ocupada" swap modal
+  // Candidate smart variants for "Variar / Máquina ocupada" modal (same pattern + other equipment first!)
   const swapCandidates = useMemo(() => {
     if (!swapTargetEx) return [];
-    const targetMuscle =
-      swapTargetEx.exercise?.muscle_group ||
-      (swapTargetEx.muscle_group as MuscleGroup | null);
-    return catalog.filter(
-      (c) =>
-        c.id !== swapTargetEx.exercise_id &&
-        (!targetMuscle || c.muscle_group === targetMuscle)
-    );
-  }, [swapTargetEx, catalog]);
+    const currentSwapped = swappedExercises[swapTargetEx.id];
+    return getSmartExerciseVariants(catalog, {
+      exerciseId: currentSwapped?.id || swapTargetEx.exercise_id,
+      name: currentSwapped?.name || swapTargetEx.exercise_name,
+      muscleGroup:
+        currentSwapped?.muscle_group ||
+        swapTargetEx.exercise?.muscle_group ||
+        swapTargetEx.muscle_group,
+      equipment:
+        currentSwapped?.equipment || swapTargetEx.exercise?.equipment || null,
+    });
+  }, [swapTargetEx, swappedExercises, catalog]);
 
   if (authLoading || !profile) {
     return (
@@ -1293,10 +1301,10 @@ export default function StudentGymPage() {
                               <button
                                 type="button"
                                 onClick={() => setSwapTargetEx(ex)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-zinc-300 hover:text-white"
+                                className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-400/10 px-2.5 py-1 text-amber-300 hover:bg-amber-400/20 transition"
                               >
-                                <RefreshCw className="h-3.5 w-3.5 text-sky-400" />
-                                <span>Cambiar</span>
+                                <RefreshCw className="h-3.5 w-3.5" />
+                                <span>Variar</span>
                               </button>
                             )}
                           </div>
@@ -1475,13 +1483,14 @@ export default function StudentGymPage() {
             <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
               <div>
                 <h3 className="text-sm font-bold text-white">
-                  Cambiar ejercicio (solo para hoy)
+                  Variar ejercicio (mismo músculo, otro equipo)
                 </h3>
                 <p className="text-xs text-zinc-400">
-                  Alternativas para{" "}
+                  Mantiene tu base de{" "}
                   {swapTargetEx.exercise?.muscle_group
                     ? MUSCLE_GROUP_LABELS[swapTargetEx.exercise.muscle_group]
-                    : "este músculo"}
+                    : "este músculo"}{" "}
+                  rotando el movimiento (ej. barra → mancuernas o máquina)
                 </p>
               </div>
               <button
@@ -1507,37 +1516,53 @@ export default function StudentGymPage() {
                   }}
                   className="w-full rounded-xl border border-amber-500/40 bg-amber-500/10 py-2 text-xs font-semibold text-amber-200"
                 >
-                  Restaurar original: {swapTargetEx.exercise_name}
+                  Restaurar base original: {swapTargetEx.exercise_name}
                 </button>
               )}
 
-              {swapCandidates.map((cand) => (
+              {swapCandidates.map((variant) => (
                 <button
-                  key={cand.id}
+                  key={variant.exercise.id}
                   type="button"
                   onClick={() => {
                     setSwappedExercises((prev) => ({
                       ...prev,
-                      [swapTargetEx.id]: cand,
+                      [swapTargetEx.id]: variant.exercise,
                     }));
                     setSwapTargetEx(null);
                   }}
-                  className="flex w-full items-center gap-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-2.5 text-left hover:border-emerald-500/50 transition"
+                  className={`flex w-full items-center gap-3 rounded-2xl border p-2.5 text-left transition ${
+                    variant.tier === "exact_other_equip"
+                      ? "border-amber-400/40 bg-amber-400/5 hover:border-amber-400"
+                      : "border-zinc-800 bg-zinc-900/70 hover:border-emerald-500/50"
+                  }`}
                 >
                   <ExerciseMediaPreview
-                    name={cand.name}
-                    imageStartUrl={cand.image_start_url}
-                    imageEndUrl={cand.image_end_url}
-                    gifUrl={cand.gif_url}
+                    name={variant.exercise.name}
+                    imageStartUrl={variant.exercise.image_start_url}
+                    imageEndUrl={variant.exercise.image_end_url}
+                    gifUrl={variant.exercise.gif_url}
                     compact
                   />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold text-white">
-                      {cand.name}
+                      {variant.exercise.name}
                     </p>
-                    <p className="text-[11px] text-zinc-400">
-                      {MUSCLE_GROUP_LABELS[cand.muscle_group]}
-                    </p>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+                      <span
+                        className={`rounded-md px-2 py-0.5 font-bold ${
+                          variant.tier === "exact_other_equip"
+                            ? "bg-amber-400/20 text-amber-300 border border-amber-400/40"
+                            : "bg-zinc-800 text-zinc-300"
+                        }`}
+                      >
+                        {variant.tier === "exact_other_equip" ? "★ " : ""}
+                        {variant.badgeLabel}
+                      </span>
+                      <span className="rounded-md bg-zinc-950 border border-zinc-800 px-2 py-0.5 text-zinc-400">
+                        {EQUIPMENT_LABELS[variant.exercise.equipment]}
+                      </span>
+                    </div>
                   </div>
                 </button>
               ))}
