@@ -338,7 +338,13 @@ export default function TrainerDashboardPage() {
         student_email: studentEmail.trim(),
       });
       if (error) throw error;
-      const res = data as { ok: boolean; error?: string; student_id?: string };
+      const res = data as {
+        ok: boolean;
+        error?: string;
+        student_id?: string;
+        full_name?: string;
+        already_linked?: boolean;
+      };
       if (!res.ok) {
         setAssignMsg({
           type: "err",
@@ -347,7 +353,9 @@ export default function TrainerDashboardPage() {
       } else {
         setAssignMsg({
           type: "ok",
-          text: "Alumno vinculado correctamente.",
+          text: res.already_linked
+            ? `${res.full_name || "Este alumno"} ya está en tu lista y quedó seleccionado.`
+            : `${res.full_name || "Alumno"} vinculado correctamente.`,
         });
         setStudentEmail("");
         await loadBaseData();
@@ -1160,10 +1168,10 @@ export default function TrainerDashboardPage() {
             <div className="relative flex-1">
               <UserPlus className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
               <input
-                type="email"
+                type="text"
                 value={studentEmail}
                 onChange={(e) => setStudentEmail(e.target.value)}
-                placeholder="O vincula un alumno ya registrado por su correo..."
+                placeholder="Nombre del alumno (ej: MANUEL) o correo..."
                 className="w-full rounded-xl border border-zinc-800 bg-zinc-950 pl-9 pr-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
               />
             </div>
@@ -1188,22 +1196,22 @@ export default function TrainerDashboardPage() {
         </section>
 
         {/* Main Tabs: Rutinas del alumno | Plantillas Base (Hombres/Mujeres) | Análisis */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex flex-wrap rounded-xl border border-zinc-800 bg-zinc-900 p-1 text-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="grid grid-cols-3 sm:inline-flex rounded-xl border border-zinc-800 bg-zinc-900 p-1 text-xs w-full sm:w-auto">
             <button
               type="button"
               onClick={() => {
                 setActiveTab("routines");
                 setShowNewRoutine(false);
               }}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 font-semibold transition ${
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-2 font-semibold transition ${
                 activeTab === "routines"
                   ? "bg-emerald-500 text-white"
                   : "text-zinc-400 hover:text-white"
               }`}
             >
-              <Dumbbell className="h-3.5 w-3.5" />
-              <span>Rutinas ({routines.length})</span>
+              <Dumbbell className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Rutinas ({routines.length})</span>
             </button>
 
             <button
@@ -1212,27 +1220,33 @@ export default function TrainerDashboardPage() {
                 setActiveTab("templates");
                 setShowNewRoutine(false);
               }}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 font-semibold transition ${
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-2 font-semibold transition ${
                 activeTab === "templates"
                   ? "bg-emerald-500 text-white"
                   : "text-zinc-400 hover:text-white"
               }`}
             >
-              <Layers className="h-3.5 w-3.5" />
-              <span>Plantillas Base ({templates.length})</span>
+              <Layers className="h-3.5 w-3.5 shrink-0" />
+              <span className="sm:hidden truncate">
+                Bases ({templates.length})
+              </span>
+              <span className="hidden sm:inline">
+                Plantillas Base ({templates.length})
+              </span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTab("analytics")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 font-semibold transition ${
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-2 font-semibold transition ${
                 activeTab === "analytics"
                   ? "bg-emerald-500 text-white"
                   : "text-zinc-400 hover:text-white"
               }`}
             >
-              <BarChart3 className="h-3.5 w-3.5" />
-              <span>Análisis y Balanza</span>
+              <BarChart3 className="h-3.5 w-3.5 shrink-0" />
+              <span className="sm:hidden truncate">Análisis</span>
+              <span className="hidden sm:inline">Análisis y Balanza</span>
             </button>
           </div>
 
@@ -1444,7 +1458,7 @@ export default function TrainerDashboardPage() {
                 <p className="text-sm font-medium text-zinc-300">
                   {activeTab === "templates"
                     ? `Todavía no creaste Plantillas Base${templateFilter !== "Todos" ? ` para "${templateFilter}"` : ""}.`
-                    : `Todavía no hay rutinas asignadas a ${activeTarget?.label}.`}
+                    : `Todavía no hay rutinas asignadas a ${activeTarget?.label || "este alumno"}.`}
                 </p>
                 <p className="text-xs text-zinc-500">
                   {activeTab === "templates"

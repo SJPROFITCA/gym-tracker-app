@@ -231,7 +231,7 @@ export default function LoginPage() {
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder={
                     mode === "login"
-                      ? "Ej: RUBEN, MANUEL, ANDRES, DANIELA..."
+                      ? "Ej: RUBEN, MANUEL, ANDRES..."
                       : "Ej: tu@correo.com"
                   }
                   className="w-full rounded-xl border border-zinc-800 bg-zinc-950 pl-10 pr-3.5 py-3 text-sm text-white outline-none focus:border-emerald-500"

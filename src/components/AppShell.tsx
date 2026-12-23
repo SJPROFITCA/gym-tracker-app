@@ -38,11 +38,11 @@ export function AppShell({
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="font-black tracking-tight text-white text-sm sm:text-base">
+                <span className="whitespace-nowrap font-black tracking-tight text-white text-sm sm:text-base">
                   HYPRO <span className="text-amber-400">ULTRA</span>
                 </span>
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide border ${
+                  className={`hidden sm:inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide border ${
                     isTrainer
                       ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
                       : "border-sky-500/40 bg-sky-500/15 text-sky-300"
@@ -51,8 +51,12 @@ export function AppShell({
                   {isTrainer ? "Entrenador" : "Alumno"}
                 </span>
               </div>
-              <p className="truncate text-xs text-zinc-400">
+              <p className="truncate text-[11px] sm:text-xs text-zinc-400">
                 {profile.full_name || profile.email}
+                <span className="sm:hidden text-zinc-500">
+                  {" "}
+                  · {isTrainer ? "Coach" : "Alumno"}
+                </span>
               </p>
             </div>
           </div>
