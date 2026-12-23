@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Dumbbell, LogOut, Settings, UserCheck, Users, X } from "lucide-react";
+import { LogOut, Settings, UserCheck, Users, X } from "lucide-react";
 import type { Profile, WeightUnit } from "@/types/database";
 
 interface AppShellProps {
@@ -28,13 +28,18 @@ export function AppShell({
       <header className="sticky top-0 z-30 border-b border-zinc-800/80 bg-zinc-950/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-amber-400 border border-emerald-500/40">
-              <Dumbbell className="h-5 w-5" />
+            <div className="h-9 w-9 shrink-0 overflow-hidden rounded-xl border border-zinc-800 bg-[#07090F]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/logo-hypro-mark.png"
+                alt="HYPRO ULTRA"
+                className="h-full w-full object-cover"
+              />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="font-bold tracking-tight text-white text-sm sm:text-base">
-                  GymTracker
+                <span className="font-black tracking-tight text-white text-sm sm:text-base">
+                  HYPRO <span className="text-amber-400">ULTRA</span>
                 </span>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide border ${

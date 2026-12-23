@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Dumbbell, Loader2, Lock, Mail, User, UserCheck } from "lucide-react";
+import { Loader2, Lock, Mail, User, UserCheck } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
@@ -125,13 +125,15 @@ export default function LoginPage() {
     <main className="flex min-h-screen flex-col items-center justify-center bg-zinc-950 px-5 py-10">
       <div className="w-full max-w-md space-y-6">
         <div className="flex flex-col items-center text-center space-y-3">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-500/40 bg-emerald-500/15 text-amber-400">
-            <Dumbbell className="h-7 w-7" />
+          <div className="h-32 w-32 overflow-hidden rounded-3xl border border-zinc-800/90 bg-[#07090F] shadow-[0_14px_38px_rgba(0,0,0,0.65)]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/logo-hypro.png"
+              alt="HYPRO ULTRA"
+              className="h-full w-full object-cover"
+            />
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-white">
-              GymTracker
-            </h1>
             <p className="text-sm text-zinc-400">
               Entrenamiento por circuitos, cargas y Apple Health
             </p>
@@ -269,7 +271,9 @@ export default function LoginPage() {
             >
               {loading && <Loader2 className="h-4 w-4 animate-spin" />}
               <span>
-                {mode === "login" ? "Entrar a GymTracker" : "Crear mi cuenta"}
+                {mode === "login"
+                  ? "Entrar a HYPRO ULTRA"
+                  : "Crear mi cuenta"}
               </span>
             </button>
           </form>

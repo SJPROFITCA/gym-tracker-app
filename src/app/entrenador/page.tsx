@@ -307,7 +307,7 @@ export default function TrainerDashboardPage() {
     if (!profile) return;
     const url = getInviteUrl();
     const trainerName = profile.full_name || "tu entrenador";
-    const text = `¡Hola! Te invito a unirte a GymTracker con ${trainerName} para ver tus rutinas, pesos y progreso. Crea tu cuenta desde este enlace para quedar vinculado automáticamente:\n\n${url}`;
+    const text = `¡Hola! Te invito a unirte a HYPRO ULTRA con ${trainerName} para ver tus rutinas, pesos y progreso. Crea tu cuenta desde este enlace para quedar vinculado automáticamente:\n\n${url}`;
     window.open(
       `https://wa.me/?text=${encodeURIComponent(text)}`,
       "_blank",

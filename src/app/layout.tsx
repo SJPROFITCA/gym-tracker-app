@@ -23,8 +23,8 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   title: {
-    default: "GymTracker — Entrenamiento y Salud",
-    template: "%s | GymTracker",
+    default: "HYPRO ULTRA — Entrenamiento y Salud",
+    template: "%s | HYPRO ULTRA",
   },
   description:
     "App PWA de seguimiento de gimnasio por circuitos, progresión de cargas y métricas de Apple Health.",
@@ -32,15 +32,16 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "GymTracker",
+    title: "HYPRO ULTRA",
   },
   icons: {
     icon: [
-      { url: "/icons/icon-192x192.png", sizes: "192x192", type: "image/png" },
-      { url: "/icons/icon-512x512.png", sizes: "512x512", type: "image/png" },
+      { url: "/icons/favicon-hypro.png?v=2", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-192x192.png?v=2", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512x512.png?v=2", sizes: "512x512", type: "image/png" },
     ],
     apple: [
-      { url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+      { url: "/icons/apple-touch-icon.png?v=2", sizes: "180x180", type: "image/png" },
     ],
   },
 };
