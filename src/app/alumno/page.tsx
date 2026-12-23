@@ -58,6 +58,7 @@ import {
   getWeightStep,
   kgToDisplay,
 } from "@/lib/units";
+import { getPaymentStatus } from "@/lib/paymentStatus";
 import { AppShell } from "@/components/AppShell";
 import { ExerciseMediaPreview } from "@/components/ExerciseMediaPreview";
 import { PlateCalculatorModal } from "@/components/PlateCalculatorModal";
@@ -974,6 +975,10 @@ export default function StudentGymPage() {
     profile.role === "alumno" && profile.training_mode === "solo";
   const needsOnboarding =
     profile.role === "alumno" && !profile.onboarding_completed;
+  const paymentStatus =
+    profile.role === "alumno"
+      ? getPaymentStatus(profile.payment_next_due_date, profile.payment_due_day)
+      : null;
 
   return (
     <AppShell
@@ -982,7 +987,30 @@ export default function StudentGymPage() {
       onChangeUnit={updateWeightUnit}
       onEditOnboarding={() => setEditOnboardingOpen(true)}
     >
-      <div className="space-y-5 pb-16">
+      <div className="space-y-4 pb-16">
+        {/* Discreet payment status bar (green / yellow / red) */}
+        {paymentStatus && (
+          <div
+            className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-[11px] ${paymentStatus.bannerClass}`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className={`h-2 w-2 shrink-0 rounded-full ${paymentStatus.dotClass}`}
+              />
+              <span className="truncate font-semibold">
+                {paymentStatus.status === "al_dia"
+                  ? "Mensualidad al día"
+                  : paymentStatus.status === "proximo"
+                    ? `Pago próximo a vencer · ${paymentStatus.detailText}`
+                    : `Pago vencido · ${paymentStatus.detailText}`}
+              </span>
+            </div>
+            <span className="shrink-0 font-medium opacity-85">
+              Día {paymentStatus.dueDay} · {paymentStatus.formattedDate}
+            </span>
+          </div>
+        )}
+
         {/* Main Navigation Tabs */}
         <div
           className={`grid ${isSoloStudent ? "grid-cols-4" : "grid-cols-3"} rounded-2xl border border-zinc-800 bg-zinc-900 p-1 text-xs`}

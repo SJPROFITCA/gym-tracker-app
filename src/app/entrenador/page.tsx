@@ -5,9 +5,11 @@ import { useRouter } from "next/navigation";
 import {
   ArrowDown,
   ArrowUp,
+  Banknote,
   BarChart3,
   BookOpen,
   BookmarkPlus,
+  CalendarDays,
   Check,
   ChevronDown,
   ChevronUp,
@@ -49,6 +51,10 @@ import {
   pickBestVariationForDay,
 } from "@/lib/exerciseVariants";
 import { displayToKg, kgToDisplay } from "@/lib/units";
+import {
+  formatShortSpanishDate,
+  getPaymentStatus,
+} from "@/lib/paymentStatus";
 import { AppShell } from "@/components/AppShell";
 import { ExerciseMediaPreview } from "@/components/ExerciseMediaPreview";
 import { ExercisePickerModal } from "@/components/ExercisePickerModal";
@@ -128,6 +134,7 @@ export default function TrainerDashboardPage() {
   } | null>(null);
   const [assigning, setAssigning] = useState(false);
   const [updatingHistoryAccess, setUpdatingHistoryAccess] = useState(false);
+  const [updatingPaymentId, setUpdatingPaymentId] = useState<string | null>(null);
 
   // Quick "+ Nuevo alumno" inline creator for trainer
   const [showNewStudent, setShowNewStudent] = useState(false);
@@ -498,6 +505,145 @@ export default function TrainerDashboardPage() {
       );
     } finally {
       setUpdatingHistoryAccess(false);
+    }
+  }
+
+  async function handleSetPaymentDay(studentId: string, dayValue: string) {
+    setUpdatingPaymentId(studentId);
+    try {
+      const supabase = createClient();
+      const dueDay = dayValue ? Number(dayValue) : null;
+      const { data, error } = await supabase.rpc("set_student_payment_schedule", {
+        p_student_id: studentId,
+        p_due_day: dueDay,
+        p_next_due_date: null,
+      });
+      if (error) throw error;
+      const res = data as {
+        ok: boolean;
+        error?: string;
+        payment_due_day?: number | null;
+        payment_next_due_date?: string | null;
+      };
+      if (!res?.ok) {
+        flashToast(res?.error || "No se pudo guardar el día de pago.");
+        return;
+      }
+      setStudents((prev) =>
+        prev.map((s) =>
+          s.id === studentId
+            ? {
+                ...s,
+                payment_due_day: res.payment_due_day ?? null,
+                payment_next_due_date: res.payment_next_due_date ?? null,
+              }
+            : s
+        )
+      );
+      flashToast(
+        res.payment_next_due_date
+          ? `Fecha de pago configurada: día ${res.payment_due_day} (próx. ${formatShortSpanishDate(res.payment_next_due_date)}).`
+          : "Fecha de pago eliminada."
+      );
+    } catch (err) {
+      flashToast(
+        err instanceof Error ? err.message : "Error al guardar fecha de pago."
+      );
+    } finally {
+      setUpdatingPaymentId(null);
+    }
+  }
+
+  async function handleSetPaymentExactDate(studentId: string, isoDate: string) {
+    setUpdatingPaymentId(studentId);
+    try {
+      const supabase = createClient();
+      const dueDay = isoDate ? Number(isoDate.split("-")[2]) : null;
+      const { data, error } = await supabase.rpc("set_student_payment_schedule", {
+        p_student_id: studentId,
+        p_due_day: dueDay,
+        p_next_due_date: isoDate || null,
+      });
+      if (error) throw error;
+      const res = data as {
+        ok: boolean;
+        error?: string;
+        payment_due_day?: number | null;
+        payment_next_due_date?: string | null;
+      };
+      if (!res?.ok) {
+        flashToast(res?.error || "No se pudo actualizar la fecha de pago.");
+        return;
+      }
+      setStudents((prev) =>
+        prev.map((s) =>
+          s.id === studentId
+            ? {
+                ...s,
+                payment_due_day: res.payment_due_day ?? null,
+                payment_next_due_date: res.payment_next_due_date ?? null,
+              }
+            : s
+        )
+      );
+      flashToast(
+        res.payment_next_due_date
+          ? `Fecha de pago actualizada: ${formatShortSpanishDate(res.payment_next_due_date)} (día ${res.payment_due_day}).`
+          : "Fecha de pago eliminada."
+      );
+    } catch (err) {
+      flashToast(
+        err instanceof Error ? err.message : "Error al actualizar fecha de pago."
+      );
+    } finally {
+      setUpdatingPaymentId(null);
+    }
+  }
+
+  async function handleMarkStudentPaid(studentId: string, studentName: string) {
+    setUpdatingPaymentId(studentId);
+    try {
+      const supabase = createClient();
+      const { data, error } = await supabase.rpc("mark_student_paid", {
+        p_student_id: studentId,
+      });
+      if (error) throw error;
+      const res = data as {
+        ok: boolean;
+        error?: string;
+        payment_due_day?: number | null;
+        payment_next_due_date?: string | null;
+        payment_last_paid_at?: string | null;
+      };
+      if (!res?.ok) {
+        flashToast(res?.error || "No se pudo registrar el pago.");
+        return;
+      }
+      setStudents((prev) =>
+        prev.map((s) =>
+          s.id === studentId
+            ? {
+                ...s,
+                payment_due_day: res.payment_due_day ?? s.payment_due_day,
+                payment_next_due_date:
+                  res.payment_next_due_date ?? s.payment_next_due_date,
+                payment_last_paid_at:
+                  res.payment_last_paid_at ?? new Date().toISOString(),
+              }
+            : s
+        )
+      );
+      flashToast(
+        res.payment_next_due_date
+          ? `Pago registrado (${studentName}) · Al día hasta ${formatShortSpanishDate(res.payment_next_due_date)}.`
+          : `Pago registrado para ${studentName}.`
+      );
+    } catch (err) {
+      flashToast(
+        err instanceof Error ? err.message : "Error al registrar pago."
+      );
+    } finally {
+      setUpdatingPaymentId(null);
     }
   }
 
@@ -1237,6 +1383,12 @@ export default function TrainerDashboardPage() {
                   selectedStudentId === t.id && activeTab !== "templates";
                 const daysCount = studentRoutineCounts[t.id] || 0;
                 const initial = (t.label.trim()[0] || "A").toUpperCase();
+                const payInfo = t.student
+                  ? getPaymentStatus(
+                      t.student.payment_next_due_date,
+                      t.student.payment_due_day
+                    )
+                  : null;
                 return (
                   <button
                     key={t.id}
@@ -1299,6 +1451,16 @@ export default function TrainerDashboardPage() {
                               Ficha pendiente
                             </span>
                           )}
+                          {payInfo && (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[9px] font-semibold ${payInfo.badgeClass}`}
+                            >
+                              <span
+                                className={`h-1.5 w-1.5 rounded-full ${payInfo.dotClass}`}
+                              />
+                              {payInfo.shortLabel} · {payInfo.formattedDate}
+                            </span>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1308,74 +1470,170 @@ export default function TrainerDashboardPage() {
             </div>
           </div>
 
-          {/* Per-student history visibility control (10 days vs Full) */}
-          {selectedStudentObj && activeTab !== "templates" && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-950/70 px-3.5 py-2.5">
-              <div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <p className="text-xs font-semibold text-white">
-                    {selectedStudentObj.full_name || selectedStudentObj.email}
-                  </p>
-                  {selectedStudentObj.age && (
-                    <span className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
-                      {selectedStudentObj.age} años
-                    </span>
-                  )}
-                  {selectedStudentObj.sex && (
-                    <span className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
-                      {STUDENT_SEX_LABELS[selectedStudentObj.sex].label}
-                    </span>
-                  )}
-                  {selectedStudentObj.experience_level && (
-                    <span className="rounded-md border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
-                      Nivel:{" "}
-                      {
-                        EXPERIENCE_LEVEL_LABELS[
-                          selectedStudentObj.experience_level
-                        ]
+          {/* Per-student history visibility & monthly payment controls */}
+          {selectedStudentObj && activeTab !== "templates" && (() => {
+            const selectedPayInfo = getPaymentStatus(
+              selectedStudentObj.payment_next_due_date,
+              selectedStudentObj.payment_due_day
+            );
+            const isSavingPay = updatingPaymentId === selectedStudentObj.id;
+            const needsPayHighlight =
+              selectedPayInfo?.status === "proximo" ||
+              selectedPayInfo?.status === "vencido";
+            return (
+              <div className="rounded-xl border border-zinc-800/90 bg-zinc-950/70 px-3.5 py-3 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="text-xs font-semibold text-white">
+                        {selectedStudentObj.full_name || selectedStudentObj.email}
+                      </p>
+                      {selectedStudentObj.age && (
+                        <span className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
+                          {selectedStudentObj.age} años
+                        </span>
+                      )}
+                      {selectedStudentObj.sex && (
+                        <span className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
+                          {STUDENT_SEX_LABELS[selectedStudentObj.sex].label}
+                        </span>
+                      )}
+                      {selectedStudentObj.experience_level && (
+                        <span className="rounded-md border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                          Nivel:{" "}
+                          {
+                            EXPERIENCE_LEVEL_LABELS[
+                              selectedStudentObj.experience_level
+                            ]
+                          }
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-zinc-400">
+                      Historial visible para el alumno (tú siempre ves todo).
+                    </p>
+                  </div>
+                  <div className="inline-flex shrink-0 rounded-xl border border-zinc-800 bg-zinc-900 p-1 text-xs">
+                    <button
+                      type="button"
+                      disabled={updatingHistoryAccess}
+                      onClick={() =>
+                        handleSetStudentHistoryAccess(
+                          selectedStudentObj.id,
+                          "last_10_days"
+                        )
                       }
-                    </span>
-                  )}
+                      className={`rounded-lg px-3 py-1.5 font-semibold transition ${
+                        selectedStudentObj.history_access === "last_10_days"
+                          ? "bg-amber-400 text-zinc-950"
+                          : "text-zinc-400 hover:text-white"
+                      }`}
+                    >
+                      Últimos 10 días
+                    </button>
+                    <button
+                      type="button"
+                      disabled={updatingHistoryAccess}
+                      onClick={() =>
+                        handleSetStudentHistoryAccess(selectedStudentObj.id, "full")
+                      }
+                      className={`rounded-lg px-3 py-1.5 font-semibold transition ${
+                        selectedStudentObj.history_access !== "last_10_days"
+                          ? "bg-emerald-500 text-white"
+                          : "text-zinc-400 hover:text-white"
+                      }`}
+                    >
+                      Historial completo
+                    </button>
+                  </div>
                 </div>
-                <p className="mt-0.5 text-[11px] text-zinc-400">
-                  Historial visible para el alumno (tú siempre ves todo).
-                </p>
+
+                {/* Discreet monthly payment row */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-t border-zinc-800/80 pt-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-zinc-400">
+                      <CalendarDays className="h-3.5 w-3.5 text-zinc-500" />
+                      Fecha de pago:
+                    </span>
+                    {selectedPayInfo ? (
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${selectedPayInfo.badgeClass}`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${selectedPayInfo.dotClass}`}
+                        />
+                        <span>{selectedPayInfo.label}</span>
+                        <span className="opacity-80">
+                          · Día {selectedPayInfo.dueDay} ({selectedPayInfo.formattedDate})
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="text-[11px] text-zinc-500">
+                        Sin fecha asignada
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <select
+                      aria-label="Día de pago mensual"
+                      disabled={isSavingPay}
+                      value={selectedStudentObj.payment_due_day ?? ""}
+                      onChange={(e) =>
+                        handleSetPaymentDay(selectedStudentObj.id, e.target.value)
+                      }
+                      className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-zinc-200 outline-none focus:border-emerald-500 disabled:opacity-60"
+                    >
+                      <option value="">Sin día</option>
+                      {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                        <option key={d} value={d}>
+                          Día {d}
+                        </option>
+                      ))}
+                    </select>
+
+                    <input
+                      type="date"
+                      aria-label="Próxima fecha de pago"
+                      disabled={isSavingPay}
+                      value={selectedStudentObj.payment_next_due_date ?? ""}
+                      onChange={(e) =>
+                        handleSetPaymentExactDate(
+                          selectedStudentObj.id,
+                          e.target.value
+                        )
+                      }
+                      className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-emerald-500 disabled:opacity-60 [color-scheme:dark]"
+                    />
+
+                    <button
+                      type="button"
+                      disabled={isSavingPay}
+                      onClick={() =>
+                        handleMarkStudentPaid(
+                          selectedStudentObj.id,
+                          selectedStudentObj.full_name || "alumno"
+                        )
+                      }
+                      title="Marcar pago recibido (efectivo) — pasa directo a Al día en verde"
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition disabled:opacity-60 ${
+                        needsPayHighlight
+                          ? "bg-green-500 text-zinc-950 hover:bg-green-400 shadow-[0_0_12px_rgba(34,197,94,0.3)]"
+                          : "border border-green-500/40 bg-green-500/12 text-green-300 hover:bg-green-500/20"
+                      }`}
+                    >
+                      {isSavingPay ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Banknote className="h-3.5 w-3.5" />
+                      )}
+                      <span>Pagó</span>
+                    </button>
+                  </div>
+                </div>
               </div>
-              <div className="inline-flex shrink-0 rounded-xl border border-zinc-800 bg-zinc-900 p-1 text-xs">
-                <button
-                  type="button"
-                  disabled={updatingHistoryAccess}
-                  onClick={() =>
-                    handleSetStudentHistoryAccess(
-                      selectedStudentObj.id,
-                      "last_10_days"
-                    )
-                  }
-                  className={`rounded-lg px-3 py-1.5 font-semibold transition ${
-                    selectedStudentObj.history_access === "last_10_days"
-                      ? "bg-amber-400 text-zinc-950"
-                      : "text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  Últimos 10 días
-                </button>
-                <button
-                  type="button"
-                  disabled={updatingHistoryAccess}
-                  onClick={() =>
-                    handleSetStudentHistoryAccess(selectedStudentObj.id, "full")
-                  }
-                  className={`rounded-lg px-3 py-1.5 font-semibold transition ${
-                    selectedStudentObj.history_access !== "last_10_days"
-                      ? "bg-emerald-500 text-white"
-                      : "text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  Historial completo
-                </button>
-              </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Link existing student by email */}
           <form

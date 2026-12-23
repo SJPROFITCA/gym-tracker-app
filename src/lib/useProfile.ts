@@ -51,9 +51,43 @@ export function useProfile(options?: { requireAuth?: boolean }) {
     }
   }, [requireAuth, router]);
 
+  const refreshSilent = useCallback(async () => {
+    try {
+      const supabase = createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) return;
+      const { data } = await supabase
+        .from("profiles")
+        .select("*")
+        .eq("id", user.id)
+        .single();
+      if (data) {
+        setProfile({
+          ...(data as Profile),
+          weight_unit: (data as Profile).weight_unit || "kg",
+          history_access: (data as Profile).history_access || "full",
+        });
+      }
+    } catch {
+      // ignore silent refresh failures
+    }
+  }, []);
+
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        refreshSilent();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [refreshSilent]);
 
   const updateWeightUnit = useCallback(
     async (unit: WeightUnit) => {

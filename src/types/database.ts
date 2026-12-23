@@ -56,6 +56,9 @@ export interface Profile {
   experience_level: ExperienceLevel | null;
   training_mode: TrainingMode;
   onboarding_completed: boolean;
+  payment_due_day: number | null;
+  payment_next_due_date: string | null;
+  payment_last_paid_at: string | null;
   created_at: string;
   updated_at: string;
 }
