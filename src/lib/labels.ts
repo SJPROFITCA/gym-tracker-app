@@ -2,8 +2,10 @@ import type {
   CardioIntensity,
   CardioModality,
   EquipmentType,
+  ExperienceLevel,
   MuscleGroup,
   SessionType,
+  StudentSex,
 } from "@/types/database";
 
 export const SESSION_TYPE_META: Record<
@@ -140,3 +142,23 @@ export const CARDIO_INTENSITY_META: Record<
 };
 
 export const CARDIO_DURATION_PRESETS = [10, 15, 20, 30, 45] as const;
+
+export const EXPERIENCE_LEVEL_LABELS: Record<ExperienceLevel, string> = {
+  base: "Base",
+  intermedio: "Intermedio",
+  avanzado: "Avanzado",
+  elite: "Élite",
+};
+
+export const EXPERIENCE_LEVELS: ExperienceLevel[] = [
+  "base",
+  "intermedio",
+  "avanzado",
+  "elite",
+];
+
+export const STUDENT_SEX_LABELS: Record<StudentSex, { label: string; short: string }> = {
+  masculino: { label: "Masculino", short: "H" },
+  femenino: { label: "Femenino", short: "M" },
+  otro: { label: "Otro", short: "Otro" },
+};

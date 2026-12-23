@@ -39,8 +39,10 @@ import {
   CARDIO_MODALITY_LABELS,
   clampTargetReps,
   EQUIPMENT_LABELS,
+  EXPERIENCE_LEVEL_LABELS,
   ROUTINE_LIMITS,
   SESSION_TYPE_META,
+  STUDENT_SEX_LABELS,
 } from "@/lib/labels";
 import {
   getSmartExerciseVariants,
@@ -194,7 +196,7 @@ export default function TrainerDashboardPage() {
 
   useEffect(() => {
     if (!authLoading && profile && profile.role !== "entrenador") {
-      router.replace("/alumno");
+      router.replace(profile.role === "admin" ? "/admin" : "/alumno");
     }
   }, [authLoading, profile, router]);
 
@@ -1076,11 +1078,17 @@ export default function TrainerDashboardPage() {
 
   const unit = profile.weight_unit;
 
-  const allTargets: { id: string; label: string; sub: string }[] = [
+  const allTargets: {
+    id: string;
+    label: string;
+    sub: string;
+    student?: Profile;
+  }[] = [
     ...students.map((s) => ({
       id: s.id,
       label: s.full_name || s.email || "Alumno",
       sub: s.email || "",
+      student: s,
     })),
     {
       id: profile.id,
@@ -1266,6 +1274,33 @@ export default function TrainerDashboardPage() {
                           ? "Sin días aún"
                           : `${daysCount} día${daysCount === 1 ? "" : "s"}`}
                       </p>
+                      {t.student && (
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                          {t.student.age || t.student.sex || t.student.experience_level ? (
+                            <>
+                              {t.student.age && (
+                                <span className="rounded bg-zinc-900 border border-zinc-800 px-1.5 py-0.5 text-[9px] font-semibold text-zinc-300">
+                                  {t.student.age}a
+                                </span>
+                              )}
+                              {t.student.sex && (
+                                <span className="rounded bg-zinc-900 border border-zinc-800 px-1.5 py-0.5 text-[9px] font-semibold text-zinc-300">
+                                  {STUDENT_SEX_LABELS[t.student.sex].short}
+                                </span>
+                              )}
+                              {t.student.experience_level && (
+                                <span className="rounded bg-amber-400/15 border border-amber-400/35 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
+                                  {EXPERIENCE_LEVEL_LABELS[t.student.experience_level]}
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-[9px] text-zinc-500">
+                              Ficha pendiente
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </button>
                 );
@@ -1277,11 +1312,33 @@ export default function TrainerDashboardPage() {
           {selectedStudentObj && activeTab !== "templates" && (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-zinc-800/90 bg-zinc-950/70 px-3.5 py-2.5">
               <div>
-                <p className="text-xs font-semibold text-white">
-                  Historial visible para {selectedStudentObj.full_name || selectedStudentObj.email}
-                </p>
-                <p className="text-[11px] text-zinc-400">
-                  Tú como entrenador siempre ves toda la data completa.
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <p className="text-xs font-semibold text-white">
+                    {selectedStudentObj.full_name || selectedStudentObj.email}
+                  </p>
+                  {selectedStudentObj.age && (
+                    <span className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
+                      {selectedStudentObj.age} años
+                    </span>
+                  )}
+                  {selectedStudentObj.sex && (
+                    <span className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
+                      {STUDENT_SEX_LABELS[selectedStudentObj.sex].label}
+                    </span>
+                  )}
+                  {selectedStudentObj.experience_level && (
+                    <span className="rounded-md border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                      Nivel:{" "}
+                      {
+                        EXPERIENCE_LEVEL_LABELS[
+                          selectedStudentObj.experience_level
+                        ]
+                      }
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 text-[11px] text-zinc-400">
+                  Historial visible para el alumno (tú siempre ves todo).
                 </p>
               </div>
               <div className="inline-flex shrink-0 rounded-xl border border-zinc-800 bg-zinc-900 p-1 text-xs">

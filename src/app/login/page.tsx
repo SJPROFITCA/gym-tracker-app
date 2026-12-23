@@ -109,7 +109,11 @@ export default function LoginPage() {
           .single();
 
         router.replace(
-          profile?.role === "entrenador" ? "/entrenador" : "/alumno"
+          profile?.role === "admin"
+            ? "/admin"
+            : profile?.role === "entrenador"
+              ? "/entrenador"
+              : "/alumno"
         );
       }
     } catch (err) {

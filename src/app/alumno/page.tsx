@@ -64,6 +64,8 @@ import { PlateCalculatorModal } from "@/components/PlateCalculatorModal";
 import { WarmupCalculatorModal } from "@/components/WarmupCalculatorModal";
 import { StudentAnalyticsPanel } from "@/components/trainer/StudentAnalyticsPanel";
 import { AppleHealthPanel } from "@/components/student/AppleHealthPanel";
+import { StudentOnboardingModal } from "@/components/student/StudentOnboardingModal";
+import { SoloRoutineBuilder } from "@/components/student/SoloRoutineBuilder";
 import type {
   BlockExercise,
   ExerciseCatalogItem,
@@ -104,13 +106,15 @@ export default function StudentGymPage() {
   const {
     profile,
     loading: authLoading,
+    refresh: refreshProfile,
     updateWeightUnit,
     signOut,
   } = useProfile();
 
-  const [activeTab, setActiveTab] = useState<"gym" | "progress" | "health">(
-    "gym"
-  );
+  const [activeTab, setActiveTab] = useState<
+    "gym" | "builder" | "progress" | "health"
+  >("gym");
+  const [editOnboardingOpen, setEditOnboardingOpen] = useState(false);
   const [routines, setRoutines] = useState<RoutineWithBlocks[]>([]);
   const [catalog, setCatalog] = useState<ExerciseCatalogItem[]>([]);
   const [latestWeights, setLatestWeights] = useState<
@@ -966,50 +970,72 @@ export default function StudentGymPage() {
       ? activeRoutine.routine_blocks[activeBlockIdx + 1]
       : null;
 
+  const isSoloStudent =
+    profile.role === "alumno" && profile.training_mode === "solo";
+  const needsOnboarding =
+    profile.role === "alumno" && !profile.onboarding_completed;
+
   return (
     <AppShell
       profile={profile}
       onSignOut={signOut}
       onChangeUnit={updateWeightUnit}
+      onEditOnboarding={() => setEditOnboardingOpen(true)}
     >
       <div className="space-y-5 pb-16">
         {/* Main Navigation Tabs */}
-        <div className="grid grid-cols-3 rounded-2xl border border-zinc-800 bg-zinc-900 p-1 text-xs">
+        <div
+          className={`grid ${isSoloStudent ? "grid-cols-4" : "grid-cols-3"} rounded-2xl border border-zinc-800 bg-zinc-900 p-1 text-xs`}
+        >
           <button
             type="button"
             onClick={() => setActiveTab("gym")}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 font-semibold transition ${
+            className={`inline-flex items-center justify-center gap-1 rounded-xl py-2.5 font-semibold transition ${
               activeTab === "gym"
                 ? "bg-emerald-500 text-white"
                 : "text-zinc-400 hover:text-white"
             }`}
           >
-            <Dumbbell className="h-4 w-4" />
-            <span>Modo Gym</span>
+            <Dumbbell className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Modo Gym</span>
           </button>
+          {isSoloStudent && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("builder")}
+              className={`inline-flex items-center justify-center gap-1 rounded-xl py-2.5 font-semibold transition ${
+                activeTab === "builder"
+                  ? "bg-amber-400 text-zinc-950"
+                  : "text-zinc-400 hover:text-white"
+              }`}
+            >
+              <Plus className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Mi Rutina</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setActiveTab("progress")}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 font-semibold transition ${
+            className={`inline-flex items-center justify-center gap-1 rounded-xl py-2.5 font-semibold transition ${
               activeTab === "progress"
                 ? "bg-emerald-500 text-white"
                 : "text-zinc-400 hover:text-white"
             }`}
           >
-            <BarChart3 className="h-4 w-4" />
-            <span>Mi Progreso</span>
+            <BarChart3 className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Progreso</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab("health")}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 font-semibold transition ${
+            className={`inline-flex items-center justify-center gap-1 rounded-xl py-2.5 font-semibold transition ${
               activeTab === "health"
                 ? "bg-sky-500 text-white"
                 : "text-zinc-400 hover:text-white"
             }`}
           >
-            <Activity className="h-4 w-4" />
-            <span>Apple Health</span>
+            <Activity className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Salud</span>
           </button>
         </div>
 
@@ -1017,6 +1043,14 @@ export default function StudentGymPage() {
           <div className="flex justify-center py-14">
             <Loader2 className="h-6 w-6 animate-spin text-emerald-400" />
           </div>
+        ) : activeTab === "builder" && isSoloStudent ? (
+          <SoloRoutineBuilder
+            studentId={profile.id}
+            routines={routines}
+            catalog={catalog}
+            onUpdated={loadData}
+            onPreviewExercise={(ex) => setPreviewExercise(ex)}
+          />
         ) : activeTab === "progress" ? (
           <StudentAnalyticsPanel
             studentId={profile.id}
@@ -1038,8 +1072,20 @@ export default function StudentGymPage() {
             <p className="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
               {profile.role === "entrenador"
                 ? "Ve al botón 'Panel' arriba para crear tu primer Día de rutina y circuitos, luego vuelve aquí para entrenarlo en Modo Gym."
-                : "Pide a tu entrenador que vincule tu correo o te comparta su enlace de invitación."}
+                : isSoloStudent
+                  ? "Estás entrenando por tu cuenta: arma tus propios días y circuitos desde la pestaña Mi Rutina."
+                  : "Tu entrenador aún no cargó tus circuitos, o puedes cambiar a entrenar por tu cuenta desde Configuración."}
             </p>
+            {isSoloStudent && (
+              <button
+                type="button"
+                onClick={() => setActiveTab("builder")}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-bold text-zinc-950 hover:bg-amber-300"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Armar mi primera rutina</span>
+              </button>
+            )}
           </div>
         ) : (
           <div className="space-y-4">
@@ -2373,6 +2419,17 @@ export default function StudentGymPage() {
           </div>
         </div>
       )}
+      {/* Student Initial Onboarding / Profile Editor Modal */}
+      <StudentOnboardingModal
+        open={needsOnboarding || editOnboardingOpen}
+        profile={profile}
+        canClose={!needsOnboarding}
+        onClose={() => setEditOnboardingOpen(false)}
+        onSaved={async () => {
+          await refreshProfile();
+          await loadData();
+        }}
+      />
     </AppShell>
   );
 }

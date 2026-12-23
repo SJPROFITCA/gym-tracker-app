@@ -21,7 +21,11 @@ export default function Home() {
   useEffect(() => {
     if (!loading && profile) {
       router.replace(
-        profile.role === "entrenador" ? "/entrenador" : "/alumno"
+        profile.role === "admin"
+          ? "/admin"
+          : profile.role === "entrenador"
+            ? "/entrenador"
+            : "/alumno"
       );
     }
   }, [loading, profile, router]);

@@ -1,4 +1,10 @@
-export type UserRole = "entrenador" | "alumno";
+export type UserRole = "entrenador" | "alumno" | "admin";
+
+export type StudentSex = "masculino" | "femenino" | "otro";
+
+export type ExperienceLevel = "base" | "intermedio" | "avanzado" | "elite";
+
+export type TrainingMode = "con_entrenador" | "solo";
 
 export type WeightUnit = "kg" | "lb";
 
@@ -45,6 +51,11 @@ export interface Profile {
   weight_unit: WeightUnit;
   history_access: HistoryAccess;
   health_sync_token: string;
+  age: number | null;
+  sex: StudentSex | null;
+  experience_level: ExperienceLevel | null;
+  training_mode: TrainingMode;
+  onboarding_completed: boolean;
   created_at: string;
   updated_at: string;
 }

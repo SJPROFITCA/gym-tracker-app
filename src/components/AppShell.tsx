@@ -3,13 +3,25 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LogOut, Settings, UserCheck, Users, X } from "lucide-react";
+import {
+  Check,
+  KeyRound,
+  LogOut,
+  Settings,
+  Shield,
+  UserCheck,
+  UserCog,
+  Users,
+  X,
+} from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 import type { Profile, WeightUnit } from "@/types/database";
 
 interface AppShellProps {
   profile: Profile;
   onSignOut: () => void;
   onChangeUnit?: (unit: WeightUnit) => void;
+  onEditOnboarding?: () => void;
   children: React.ReactNode;
 }
 
@@ -17,11 +29,62 @@ export function AppShell({
   profile,
   onSignOut,
   onChangeUnit,
+  onEditOnboarding,
   children,
 }: AppShellProps) {
   const pathname = usePathname();
   const isTrainer = profile.role === "entrenador";
+  const isAdmin = profile.role === "admin";
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // Change password state
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [changingPw, setChangingPw] = useState(false);
+  const [pwMsg, setPwMsg] = useState<{ type: "ok" | "err"; text: string } | null>(
+    null
+  );
+
+  async function handleChangePassword(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = newPassword.trim();
+    if (trimmed !== confirmPassword.trim()) {
+      setPwMsg({ type: "err", text: "Las contraseñas no coinciden." });
+      return;
+    }
+    if (trimmed !== "1234" && trimmed.length < 6) {
+      setPwMsg({
+        type: "err",
+        text: "Usa la clave rápida 1234 o una clave de mínimo 6 caracteres.",
+      });
+      return;
+    }
+
+    setChangingPw(true);
+    setPwMsg(null);
+    try {
+      const supabase = createClient();
+      const effectivePw = trimmed === "1234" ? "123456" : trimmed;
+      const { error } = await supabase.auth.updateUser({
+        password: effectivePw,
+      });
+      if (error) throw error;
+      setNewPassword("");
+      setConfirmPassword("");
+      setPwMsg({
+        type: "ok",
+        text: "Contraseña actualizada correctamente.",
+      });
+    } catch (err) {
+      setPwMsg({
+        type: "err",
+        text:
+          err instanceof Error ? err.message : "No se pudo cambiar la clave.",
+      });
+    } finally {
+      setChangingPw(false);
+    }
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-zinc-950 text-zinc-100 pb-safe">
@@ -43,25 +106,41 @@ export function AppShell({
                 </span>
                 <span
                   className={`hidden sm:inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide border ${
-                    isTrainer
-                      ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                      : "border-sky-500/40 bg-sky-500/15 text-sky-300"
+                    isAdmin
+                      ? "border-amber-400/50 bg-amber-400/15 text-amber-300"
+                      : isTrainer
+                        ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                        : "border-sky-500/40 bg-sky-500/15 text-sky-300"
                   }`}
                 >
-                  {isTrainer ? "Entrenador" : "Alumno"}
+                  {isAdmin ? "Admin" : isTrainer ? "Entrenador" : "Alumno"}
                 </span>
               </div>
               <p className="truncate text-[11px] sm:text-xs text-zinc-400">
                 {profile.full_name || profile.email}
                 <span className="sm:hidden text-zinc-500">
                   {" "}
-                  · {isTrainer ? "Coach" : "Alumno"}
+                  · {isAdmin ? "Admin" : isTrainer ? "Coach" : "Alumno"}
                 </span>
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
+            {isAdmin && (
+              <Link
+                href="/admin"
+                className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${
+                  pathname.startsWith("/admin")
+                    ? "border-amber-400/50 bg-amber-400/15 text-amber-300"
+                    : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white"
+                }`}
+              >
+                <Shield className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Admin</span>
+              </Link>
+            )}
+
             {isTrainer && (
               <div className="inline-flex rounded-xl border border-zinc-800 bg-zinc-900 p-0.5 text-xs">
                 <Link
@@ -89,17 +168,20 @@ export function AppShell({
               </div>
             )}
 
-            {onChangeUnit && (
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(true)}
-                title="Configuración (Kilos / Libras)"
-                className="inline-flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 transition"
-              >
-                <Settings className="h-3.5 w-3.5 text-amber-400" />
+            <button
+              type="button"
+              onClick={() => {
+                setPwMsg(null);
+                setSettingsOpen(true);
+              }}
+              title="Configuración (Unidades, Perfil y Clave)"
+              className="inline-flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 transition"
+            >
+              <Settings className="h-3.5 w-3.5 text-amber-400" />
+              {onChangeUnit && (
                 <span className="uppercase">{profile.weight_unit}</span>
-              </button>
-            )}
+              )}
+            </button>
 
             <button
               type="button"
@@ -114,16 +196,18 @@ export function AppShell({
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-5">{children}</main>
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-5">
+        {children}
+      </main>
 
-      {/* Settings Modal (kg / lb) */}
-      {settingsOpen && onChangeUnit && (
+      {/* Settings Modal (kg/lb, Student Profile/Trainer, Change Password) */}
+      {settingsOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-4 backdrop-blur-sm"
           onClick={() => setSettingsOpen(false)}
         >
           <div
-            className="w-full max-w-sm rounded-3xl border border-zinc-800 bg-zinc-950 p-5 space-y-4 shadow-2xl"
+            className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-zinc-800 bg-zinc-950 p-5 space-y-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -140,41 +224,108 @@ export function AppShell({
               </button>
             </div>
 
-            <div className="space-y-2">
-              <p className="text-xs font-semibold text-zinc-300">
-                Unidad de peso preferida
-              </p>
-              <p className="text-[11px] text-zinc-400">
-                Se aplica en el Modo Gym, gráficos, récords y calculadora de
-                discos. Tus datos se guardan normalizados para nunca perder
-                historial al cambiar.
-              </p>
-              <div className="grid grid-cols-2 gap-2.5 pt-1">
-                {(
-                  [
-                    ["kg", "Kilogramos (kg)", "Barra 20 kg · pasos 2.5"],
-                    ["lb", "Libras (lb)", "Barra 45 lb · pasos 5"],
-                  ] as const
-                ).map(([unit, label, desc]) => (
-                  <button
-                    key={unit}
-                    type="button"
-                    onClick={() => {
-                      onChangeUnit(unit);
-                      setSettingsOpen(false);
-                    }}
-                    className={`rounded-2xl border p-3 text-left transition ${
-                      profile.weight_unit === unit
-                        ? "border-emerald-500 bg-emerald-500/15"
-                        : "border-zinc-800 bg-zinc-900 hover:border-zinc-700"
-                    }`}
-                  >
-                    <p className="text-sm font-bold text-white">{label}</p>
-                    <p className="mt-0.5 text-[10px] text-zinc-400">{desc}</p>
-                  </button>
-                ))}
+            {onChangeUnit && (
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-zinc-300">
+                  Unidad de peso preferida
+                </p>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {(
+                    [
+                      ["kg", "Kilogramos (kg)", "Barra 20 kg · pasos 2.5"],
+                      ["lb", "Libras (lb)", "Barra 45 lb · pasos 5"],
+                    ] as const
+                  ).map(([unit, label, desc]) => (
+                    <button
+                      key={unit}
+                      type="button"
+                      onClick={() => onChangeUnit(unit)}
+                      className={`rounded-2xl border p-3 text-left transition ${
+                        profile.weight_unit === unit
+                          ? "border-emerald-500 bg-emerald-500/15"
+                          : "border-zinc-800 bg-zinc-900 hover:border-zinc-700"
+                      }`}
+                    >
+                      <p className="text-sm font-bold text-white">{label}</p>
+                      <p className="mt-0.5 text-[10px] text-zinc-400">{desc}</p>
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
+
+            {profile.role === "alumno" && onEditOnboarding && (
+              <div className="space-y-2 border-t border-zinc-800 pt-4">
+                <p className="text-xs font-semibold text-zinc-300">
+                  Mi ficha y modalidad de entrenamiento
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    onEditOnboarding();
+                  }}
+                  className="flex w-full items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-900 px-3.5 py-3 text-left text-xs font-semibold text-zinc-200 hover:border-amber-400/50 transition"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <UserCog className="h-4 w-4 text-amber-400" />
+                    <span>
+                      Editar edad, sexo, nivel o entrenador / por mi cuenta
+                    </span>
+                  </span>
+                </button>
+              </div>
+            )}
+
+            {/* Change password */}
+            <form
+              onSubmit={handleChangePassword}
+              className="space-y-2.5 border-t border-zinc-800 pt-4"
+            >
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-zinc-300">
+                <KeyRound className="h-3.5 w-3.5 text-emerald-400" />
+                <span>Cambiar mi clave de acceso</span>
+              </p>
+
+              {pwMsg && (
+                <div
+                  className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs ${
+                    pwMsg.type === "ok"
+                      ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                      : "border-rose-500/40 bg-rose-500/10 text-rose-300"
+                  }`}
+                >
+                  {pwMsg.type === "ok" && <Check className="h-3.5 w-3.5" />}
+                  <span>{pwMsg.text}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  required
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Nueva clave (mín. 6 o 1234)"
+                  className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+                />
+                <input
+                  required
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Confirmar nueva clave"
+                  className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={changingPw}
+                className="w-full rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-white hover:bg-emerald-400 disabled:opacity-60"
+              >
+                {changingPw ? "Guardando clave..." : "Guardar nueva clave"}
+              </button>
+            </form>
           </div>
         </div>
       )}
