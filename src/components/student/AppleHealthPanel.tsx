@@ -30,6 +30,8 @@ export function AppleHealthPanel({ profile, onSaved }: AppleHealthPanelProps) {
   const [steps, setSteps] = useState("");
   const [kcal, setKcal] = useState("");
   const [sleep, setSleep] = useState("");
+  const [hrvMs, setHrvMs] = useState("");
+  const [vo2Max, setVo2Max] = useState("");
   const [measuredDate, setMeasuredDate] = useState("");
   const [origin, setOrigin] = useState("https://tu-app.vercel.app");
 
@@ -82,6 +84,8 @@ export function AppleHealthPanel({ profile, onSaved }: AppleHealthPanelProps) {
         steps: numOrNull(steps) !== null ? Math.round(numOrNull(steps)!) : null,
         active_energy_kcal: numOrNull(kcal),
         sleep_hours: numOrNull(sleep),
+        hrv_ms: numOrNull(hrvMs),
+        vo2_max: numOrNull(vo2Max),
       };
 
       const { error } = await supabase
@@ -97,6 +101,8 @@ export function AppleHealthPanel({ profile, onSaved }: AppleHealthPanelProps) {
       setSteps("");
       setKcal("");
       setSleep("");
+      setHrvMs("");
+      setVo2Max("");
       setStatusMsg({
         type: "ok",
         text: "Métricas de salud guardadas correctamente.",
@@ -143,6 +149,8 @@ export function AppleHealthPanel({ profile, onSaved }: AppleHealthPanelProps) {
         active_energy_kcal: entry.active_energy_kcal ?? null,
         steps: entry.steps ?? null,
         sleep_hours: entry.sleep_hours ?? null,
+        hrv_ms: entry.hrv_ms ?? null,
+        vo2_max: entry.vo2_max ?? null,
       }));
 
       const { error } = await supabase
@@ -303,6 +311,32 @@ export function AppleHealthPanel({ profile, onSaved }: AppleHealthPanelProps) {
               placeholder="Ej: 7.5"
               value={sleep}
               onChange={(e) => setSleep(e.target.value)}
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] text-zinc-400">
+              HRV (ms · Apple Watch)
+            </label>
+            <input
+              type="number"
+              step="1"
+              placeholder="Ej: 62"
+              value={hrvMs}
+              onChange={(e) => setHrvMs(e.target.value)}
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] text-zinc-400">
+              VO₂ Max (ml/kg/min)
+            </label>
+            <input
+              type="number"
+              step="0.1"
+              placeholder="Ej: 46.5"
+              value={vo2Max}
+              onChange={(e) => setVo2Max(e.target.value)}
               className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
             />
           </div>

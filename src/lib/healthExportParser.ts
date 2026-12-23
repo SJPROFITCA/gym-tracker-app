@@ -9,6 +9,8 @@ export interface NormalizedHealthEntry {
   active_energy_kcal?: number | null;
   steps?: number | null;
   sleep_hours?: number | null;
+  hrv_ms?: number | null;
+  vo2_max?: number | null;
 }
 
 interface RawMetricSample {
@@ -107,6 +109,14 @@ export function parseHealthAutoExportPayload(
         } else if (name.includes("sleep")) {
           // Health Auto Export may send hours or minutes
           bucket.sleep_hours = round2(val > 24 ? val / 60 : val);
+        } else if (
+          name.includes("heart_rate_variability") ||
+          name === "hrv" ||
+          name.includes("hrv")
+        ) {
+          bucket.hrv_ms = round2(val);
+        } else if (name.includes("vo2_max") || name.includes("vo2max")) {
+          bucket.vo2_max = round2(val);
         }
       }
     }
@@ -147,6 +157,8 @@ export function parseHealthAutoExportPayload(
       active_energy_kcal: num("active_energy_kcal") ?? num("active_energy"),
       steps: num("steps") !== null ? Math.round(num("steps")!) : null,
       sleep_hours: num("sleep_hours"),
+      hrv_ms: num("hrv_ms") ?? num("hrv"),
+      vo2_max: num("vo2_max") ?? num("vo2max"),
     };
 
     const hasAnyValue =
@@ -156,7 +168,9 @@ export function parseHealthAutoExportPayload(
       entry.resting_heart_rate !== null ||
       entry.active_energy_kcal !== null ||
       entry.steps !== null ||
-      entry.sleep_hours !== null;
+      entry.sleep_hours !== null ||
+      entry.hrv_ms !== null ||
+      entry.vo2_max !== null;
 
     if (hasAnyValue) entries.push(entry);
   }
@@ -190,6 +204,8 @@ export function parseHealthCsv(csvText: string): NormalizedHealthEntry[] {
   const iKcal = findCol(["active energy", "active_energy", "calor"]);
   const iSteps = findCol(["step", "pasos"]);
   const iSleep = findCol(["sleep", "sueño", "sueno"]);
+  const iHrv = findCol(["hrv", "variability", "variabilidad"]);
+  const iVo2 = findCol(["vo2", "vo2_max", "vo2max"]);
 
   const entries: NormalizedHealthEntry[] = [];
 
@@ -219,6 +235,8 @@ export function parseHealthCsv(csvText: string): NormalizedHealthEntry[] {
       active_energy_kcal: parseNum(iKcal),
       steps: parseNum(iSteps) !== null ? Math.round(parseNum(iSteps)!) : null,
       sleep_hours: parseNum(iSleep),
+      hrv_ms: parseNum(iHrv),
+      vo2_max: parseNum(iVo2),
     };
 
     if (
@@ -228,7 +246,9 @@ export function parseHealthCsv(csvText: string): NormalizedHealthEntry[] {
       entry.resting_heart_rate !== null ||
       entry.active_energy_kcal !== null ||
       entry.steps !== null ||
-      entry.sleep_hours !== null
+      entry.sleep_hours !== null ||
+      entry.hrv_ms !== null ||
+      entry.vo2_max !== null
     ) {
       entries.push(entry);
     }

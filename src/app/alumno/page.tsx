@@ -25,6 +25,7 @@ import {
   RotateCcw,
   Timer,
   Trophy,
+  Undo2,
   X,
   Zap,
 } from "lucide-react";
@@ -44,6 +45,7 @@ import {
   enqueueOfflineLog,
   flushOfflineQueue,
   readOfflineQueue,
+  removeOfflineLog,
 } from "@/lib/offlineQueue";
 import {
   getExerciseHistorySessions,
@@ -130,6 +132,9 @@ export default function StudentGymPage() {
   const [completedSets, setCompletedSets] = useState<Record<string, boolean>>(
     {}
   );
+  const [completedSetMeta, setCompletedSetMeta] = useState<
+    Record<string, { logId: string; offlineLocalId?: string }>
+  >({});
   const [sessionLogs, setSessionLogs] = useState<WorkoutLog[]>([]);
   const [sessionPRs, setSessionPRs] = useState<SessionPR[]>([]);
   const [prKeys, setPrKeys] = useState<Record<string, boolean>>({});
@@ -542,16 +547,18 @@ export default function StudentGymPage() {
     };
 
     let savedRow: WorkoutLog | null = null;
+    let offlineLocalId: string | undefined;
     const nowIso = new Date().toISOString();
 
     if (typeof navigator !== "undefined" && !navigator.onLine) {
+      offlineLocalId = crypto.randomUUID();
       const queued = enqueueOfflineLog({
         ...logPayload,
-        localId: crypto.randomUUID(),
+        localId: offlineLocalId,
         performed_at: nowIso,
       });
       setOfflineCount(queued.length);
-      savedRow = { ...logPayload, id: `offline-${Date.now()}`, performed_at: nowIso };
+      savedRow = { ...logPayload, id: `offline-${offlineLocalId}`, performed_at: nowIso };
     } else {
       try {
         const supabase = createClient();
@@ -565,13 +572,14 @@ export default function StudentGymPage() {
         savedRow = insertedLog as WorkoutLog;
       } catch {
         // Fallback to offline queue if network drops mid-request
+        offlineLocalId = crypto.randomUUID();
         const queued = enqueueOfflineLog({
           ...logPayload,
-          localId: crypto.randomUUID(),
+          localId: offlineLocalId,
           performed_at: nowIso,
         });
         setOfflineCount(queued.length);
-        savedRow = { ...logPayload, id: `offline-${Date.now()}`, performed_at: nowIso };
+        savedRow = { ...logPayload, id: `offline-${offlineLocalId}`, performed_at: nowIso };
       }
     }
 
@@ -602,7 +610,12 @@ export default function StudentGymPage() {
       ]);
     }
 
-    return { key, isPR };
+    return {
+      key,
+      isPR,
+      logId: savedRow?.id || "",
+      offlineLocalId,
+    };
   }
 
   function advanceAfterRoundDone(
@@ -669,7 +682,10 @@ export default function StudentGymPage() {
   async function handleQuickCheck(ex: BlockExercise) {
     if (!activeBlock) return;
     const key = setKey(activeBlock.id, currentRound, ex.id);
-    if (completedSets[key]) return;
+    if (completedSets[key]) {
+      await handleUndoCheck(ex);
+      return;
+    }
 
     setSavingExerciseId(ex.id);
     try {
@@ -678,6 +694,12 @@ export default function StudentGymPage() {
 
       const nextCompleted = { ...completedSets, [res.key]: true };
       setCompletedSets(nextCompleted);
+      if (res.logId) {
+        setCompletedSetMeta((prev) => ({
+          ...prev,
+          [res.key]: { logId: res.logId, offlineLocalId: res.offlineLocalId },
+        }));
+      }
 
       const allDoneInRound = activeBlock.block_exercises.every((item) =>
         Boolean(nextCompleted[setKey(activeBlock.id, currentRound, item.id)])
@@ -690,19 +712,72 @@ export default function StudentGymPage() {
     }
   }
 
+  async function handleUndoCheck(ex: BlockExercise) {
+    if (!activeBlock) return;
+    const key = setKey(activeBlock.id, currentRound, ex.id);
+    if (!completedSets[key]) return;
+
+    setSavingExerciseId(ex.id);
+    try {
+      const meta = completedSetMeta[key];
+      if (meta?.offlineLocalId) {
+        const remaining = removeOfflineLog(meta.offlineLocalId);
+        setOfflineCount(remaining.length);
+      } else if (meta?.logId && !meta.logId.startsWith("offline-")) {
+        const supabase = createClient();
+        await supabase.from("workout_logs").delete().eq("id", meta.logId);
+      }
+
+      if (meta?.logId) {
+        setLogs((prev) => prev.filter((l) => l.id !== meta.logId));
+        setSessionLogs((prev) => prev.filter((l) => l.id !== meta.logId));
+      }
+
+      setCompletedSets((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+      setCompletedSetMeta((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+      setPrKeys((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+      setRoundToast("Serie desmarcada — puedes corregir peso o repeticiones.");
+      setTimeout(() => setRoundToast(null), 1800);
+    } finally {
+      setSavingExerciseId(null);
+    }
+  }
+
   async function handleMarkWholeRoundDone() {
     if (!activeBlock || markingWholeRound) return;
     setMarkingWholeRound(true);
     try {
       const nextCompleted = { ...completedSets };
+      const nextMeta = { ...completedSetMeta };
       for (const ex of activeBlock.block_exercises) {
         const key = setKey(activeBlock.id, currentRound, ex.id);
         if (!nextCompleted[key]) {
           const res = await saveExerciseSet(ex, activeBlock, currentRound);
-          if (res) nextCompleted[res.key] = true;
+          if (res) {
+            nextCompleted[res.key] = true;
+            if (res.logId) {
+              nextMeta[res.key] = {
+                logId: res.logId,
+                offlineLocalId: res.offlineLocalId,
+              };
+            }
+          }
         }
       }
       setCompletedSets(nextCompleted);
+      setCompletedSetMeta(nextMeta);
       advanceAfterRoundDone(activeBlock, currentRound, nextCompleted);
     } finally {
       setMarkingWholeRound(false);
@@ -716,6 +791,7 @@ export default function StudentGymPage() {
     setActiveBlockIdx(0);
     setCurrentRound(1);
     setCompletedSets({});
+    setCompletedSetMeta({});
     setCompletedAbsMap({});
     setCardioDone(false);
     setCardioMinutesInput(
@@ -1018,6 +1094,7 @@ export default function StudentGymPage() {
                       setActiveBlockIdx(0);
                       setCurrentRound(1);
                       setCompletedSets({});
+                      setCompletedSetMeta({});
                       setSessionLogs([]);
                       setSessionPRs([]);
                       setPrKeys({});
@@ -1431,24 +1508,46 @@ export default function StudentGymPage() {
                             )}
                           </div>
 
-                          {/* Giant Quick Check Button */}
-                          <button
-                            type="button"
-                            disabled={isDone || isSaving}
-                            onClick={() => handleQuickCheck(ex)}
-                            aria-label={`Completar ${displayName}`}
-                            className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border-2 font-bold transition active:scale-95 ${
-                              isDone
-                                ? "border-emerald-400 bg-emerald-500 text-white"
-                                : "border-emerald-500/60 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500 hover:text-white"
-                            }`}
-                          >
-                            {isSaving ? (
-                              <Loader2 className="h-6 w-6 animate-spin" />
-                            ) : (
-                              <Check className="h-7 w-7 stroke-[2.75]" />
+                          {/* Giant Quick Check / Undo Button */}
+                          <div className="flex flex-col items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={isSaving}
+                              onClick={() => handleQuickCheck(ex)}
+                              aria-label={
+                                isDone
+                                  ? `Deshacer ${displayName}`
+                                  : `Completar ${displayName}`
+                              }
+                              title={
+                                isDone
+                                  ? "Toca para deshacer si marcaste por error"
+                                  : "Marcar serie completada"
+                              }
+                              className={`flex h-14 w-14 items-center justify-center rounded-2xl border-2 font-bold transition active:scale-95 ${
+                                isDone
+                                  ? "border-emerald-400 bg-emerald-500 text-white hover:bg-emerald-600"
+                                  : "border-emerald-500/60 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500 hover:text-white"
+                              }`}
+                            >
+                              {isSaving ? (
+                                <Loader2 className="h-6 w-6 animate-spin" />
+                              ) : (
+                                <Check className="h-7 w-7 stroke-[2.75]" />
+                              )}
+                            </button>
+                            {isDone && (
+                              <button
+                                type="button"
+                                disabled={isSaving}
+                                onClick={() => handleUndoCheck(ex)}
+                                className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-zinc-400 hover:text-amber-300"
+                              >
+                                <Undo2 className="h-2.5 w-2.5" />
+                                <span>Deshacer</span>
+                              </button>
                             )}
-                          </button>
+                          </div>
                         </div>
 
                         {/* Middle row: Weight + Reps (8–15) */}

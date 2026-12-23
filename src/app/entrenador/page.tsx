@@ -20,6 +20,7 @@ import {
   Link2,
   Loader2,
   MessageCircle,
+  Pencil,
   Plus,
   Send,
   Shuffle,
@@ -125,6 +126,21 @@ export default function TrainerDashboardPage() {
   } | null>(null);
   const [assigning, setAssigning] = useState(false);
   const [updatingHistoryAccess, setUpdatingHistoryAccess] = useState(false);
+
+  // Quick "+ Nuevo alumno" inline creator for trainer
+  const [showNewStudent, setShowNewStudent] = useState(false);
+  const [newStudentName, setNewStudentName] = useState("");
+  const [newStudentPin, setNewStudentPin] = useState("1234");
+  const [creatingStudent, setCreatingStudent] = useState(false);
+
+  // Inline edit existing routine day
+  const [editingRoutineId, setEditingRoutineId] = useState<string | null>(null);
+  const [editRoutineTitle, setEditRoutineTitle] = useState("");
+  const [editRoutineDay, setEditRoutineDay] = useState("1");
+  const [editRoutineType, setEditRoutineType] =
+    useState<SessionType>("carga_alta");
+  const [editRoutineNotes, setEditRoutineNotes] = useState("");
+  const [savingRoutineEdit, setSavingRoutineEdit] = useState(false);
 
   // Toast banner for bulk actions
   const [actionToast, setActionToast] = useState<string | null>(null);
@@ -368,6 +384,88 @@ export default function TrainerDashboardPage() {
       });
     } finally {
       setAssigning(false);
+    }
+  }
+
+  async function handleCreateStudent(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newStudentName.trim()) return;
+    setCreatingStudent(true);
+    setAssignMsg(null);
+    try {
+      const supabase = createClient();
+      const { data, error } = await supabase.rpc("create_student_for_trainer", {
+        p_name: newStudentName.trim(),
+        p_pin: newStudentPin.trim() || "1234",
+      });
+      if (error) throw error;
+      const res = data as {
+        ok: boolean;
+        created?: boolean;
+        error?: string;
+        student_id?: string;
+        full_name?: string;
+      };
+      if (!res.ok) {
+        setAssignMsg({
+          type: "err",
+          text: res.error || "No se pudo crear el alumno.",
+        });
+        return;
+      }
+      const createdName = res.full_name || newStudentName.trim().toUpperCase();
+      setNewStudentName("");
+      setNewStudentPin("1234");
+      setShowNewStudent(false);
+      await loadBaseData();
+      if (res.student_id) {
+        setSelectedStudentId(res.student_id);
+        setActiveTab("routines");
+      }
+      flashToast(
+        res.created
+          ? `¡Alumno ${createdName} creado y vinculado! Entra con "${createdName}" y clave ${newStudentPin.trim() || "1234"}.`
+          : `${createdName} ya existía y quedó vinculado a tu lista.`
+      );
+    } catch (err) {
+      setAssignMsg({
+        type: "err",
+        text: err instanceof Error ? err.message : "Error al crear alumno",
+      });
+    } finally {
+      setCreatingStudent(false);
+    }
+  }
+
+  function handleStartEditRoutine(routine: RoutineWithBlocks) {
+    setEditingRoutineId(routine.id);
+    setEditRoutineTitle(routine.title);
+    setEditRoutineDay(String(routine.day_number || 1));
+    setEditRoutineType(routine.session_type);
+    setEditRoutineNotes(routine.notes || "");
+  }
+
+  async function handleSaveRoutineEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingRoutineId || !editRoutineTitle.trim()) return;
+    setSavingRoutineEdit(true);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from("routines")
+        .update({
+          title: editRoutineTitle.trim(),
+          day_number: Math.min(7, Math.max(1, Number(editRoutineDay) || 1)),
+          session_type: editRoutineType,
+          notes: editRoutineNotes.trim() || null,
+        })
+        .eq("id", editingRoutineId);
+      if (error) throw error;
+      setEditingRoutineId(null);
+      await refreshAllLists();
+      flashToast("Día actualizado correctamente.");
+    } finally {
+      setSavingRoutineEdit(false);
     }
   }
 
@@ -1024,6 +1122,15 @@ export default function TrainerDashboardPage() {
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
+                onClick={() => setShowNewStudent((v) => !v)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-bold text-zinc-950 hover:bg-amber-300 transition"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                <span>+ Nuevo alumno</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={handleInviteWhatsApp}
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 transition"
               >
@@ -1055,6 +1162,59 @@ export default function TrainerDashboardPage() {
               </button>
             </div>
           </div>
+
+          {showNewStudent && (
+            <form
+              onSubmit={handleCreateStudent}
+              className="rounded-2xl border border-amber-400/40 bg-zinc-950/90 p-3.5 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-bold text-amber-300">
+                  Crear alumno nuevo directo en tu lista
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowNewStudent(false)}
+                  className="text-zinc-400 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input
+                  required
+                  type="text"
+                  value={newStudentName}
+                  onChange={(e) => setNewStudentName(e.target.value)}
+                  placeholder="Nombre (ej: CARLOS) o correo..."
+                  className="sm:col-span-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
+                />
+                <input
+                  type="text"
+                  value={newStudentPin}
+                  onChange={(e) => setNewStudentPin(e.target.value)}
+                  placeholder="Clave (ej: 1234)"
+                  className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] text-zinc-400">
+                  Entrará con su nombre (mayúscula o minúscula) y clave{" "}
+                  <strong className="text-white">
+                    {newStudentPin.trim() || "1234"}
+                  </strong>
+                  .
+                </p>
+                <button
+                  type="submit"
+                  disabled={creatingStudent}
+                  className="shrink-0 rounded-xl bg-amber-400 px-4 py-2 text-xs font-bold text-zinc-950 hover:bg-amber-300 disabled:opacity-60"
+                >
+                  {creatingStudent ? "Creando..." : "Crear alumno"}
+                </button>
+              </div>
+            </form>
+          )}
 
           {/* Student grid selector */}
           <div className="space-y-2">
@@ -1563,6 +1723,14 @@ export default function TrainerDashboardPage() {
                         </button>
                         <button
                           type="button"
+                          onClick={() => handleStartEditRoutine(routine)}
+                          title="Editar nombre, día o tipo de sesión"
+                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-white"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleDeleteRoutine(routine.id)}
                           title="Eliminar día"
                           className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-rose-400"
@@ -1584,6 +1752,79 @@ export default function TrainerDashboardPage() {
                         </button>
                       </div>
                     </div>
+
+                    {/* Inline Edit Routine Day Form */}
+                    {editingRoutineId === routine.id && (
+                      <form
+                        onSubmit={handleSaveRoutineEdit}
+                        className="border-t border-amber-400/30 bg-zinc-950/90 p-4 space-y-3"
+                      >
+                        <div className="flex items-center justify-between">
+                          <p className="text-xs font-bold text-amber-300">
+                            Editar Día / Sesión
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setEditingRoutineId(null)}
+                            className="text-zinc-400 hover:text-white"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                          <input
+                            required
+                            value={editRoutineTitle}
+                            onChange={(e) =>
+                              setEditRoutineTitle(e.target.value)
+                            }
+                            placeholder="Nombre de la sesión"
+                            className="sm:col-span-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+                          />
+                          <input
+                            type="number"
+                            min={1}
+                            max={7}
+                            value={editRoutineDay}
+                            onChange={(e) => setEditRoutineDay(e.target.value)}
+                            className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+                          />
+                          <select
+                            value={editRoutineType}
+                            onChange={(e) =>
+                              setEditRoutineType(e.target.value as SessionType)
+                            }
+                            className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+                          >
+                            <option value="carga_alta">Carga Alta</option>
+                            <option value="carga_baja">Carga Baja</option>
+                            <option value="tecnica">Técnica</option>
+                          </select>
+                        </div>
+                        <input
+                          value={editRoutineNotes}
+                          onChange={(e) => setEditRoutineNotes(e.target.value)}
+                          placeholder="Notas generales del día (opcional)..."
+                          className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+                        />
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setEditingRoutineId(null)}
+                            className="rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={savingRoutineEdit}
+                            className="rounded-xl bg-emerald-500 px-4 py-1.5 text-xs font-bold text-white hover:bg-emerald-400 disabled:opacity-60"
+                          >
+                            {savingRoutineEdit ? "Guardando..." : "Guardar cambios"}
+                          </button>
+                        </div>
+                      </form>
+                    )}
 
                     {/* Routine blocks */}
                     {isOpen && (

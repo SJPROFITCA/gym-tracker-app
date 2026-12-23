@@ -1,13 +1,15 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   AlertTriangle,
+  BatteryCharging,
   CalendarDays,
   ChevronDown,
   ChevronUp,
   Flame,
+  Gauge,
   HeartPulse,
   History,
   MessageSquare,
@@ -15,8 +17,17 @@ import {
   Search,
   TrendingUp,
   Trophy,
+  Wind,
 } from "lucide-react";
 import { MUSCLE_GROUP_LABELS, SESSION_TYPE_META } from "@/lib/labels";
+import {
+  computeACWR,
+  computeMuscleRecovery,
+  computePushPullBalance,
+  computeReadinessScore,
+  computeWeightTrend7d,
+  getRelativeStrengthLabel,
+} from "@/lib/analyticsPro";
 import { detectTrainerAlerts } from "@/lib/progression";
 import { estimate1RMKg, formatWeight, kgToDisplay } from "@/lib/units";
 import { BodyHeatmapSvg } from "@/components/BodyHeatmapSvg";
@@ -67,6 +78,11 @@ export function StudentAnalyticsPanel({
     null
   );
   const [visibleSessionsCount, setVisibleSessionsCount] = useState<number>(8);
+  const [nowMs, setNowMs] = useState<number>(0);
+
+  useEffect(() => {
+    setNowMs(Date.now());
+  }, []);
 
   const activeExercise =
     selectedExercise && exerciseNames.includes(selectedExercise)
@@ -254,6 +270,29 @@ export function StudentAnalyticsPanel({
 
   const alerts = useMemo(() => detectTrainerAlerts(logs), [logs]);
 
+  // Analítica & Recuperación Pro (v4)
+  const {
+    muscleRecovery,
+    pushPull,
+    acwr,
+    weightTrend,
+    readiness,
+  } = useMemo(() => {
+    const refNow = nowMs || 1735689600000;
+    const recovery = computeMuscleRecovery(logs, muscleByExercise, refNow);
+    const pp = computePushPullBalance(logs, muscleByExercise, refNow);
+    const loadRatio = computeACWR(logs, refNow);
+    const wt = computeWeightTrend7d(healthMetrics, refNow);
+    const ready = computeReadinessScore(recovery, healthMetrics, loadRatio);
+    return {
+      muscleRecovery: recovery,
+      pushPull: pp,
+      acwr: loadRatio,
+      weightTrend: wt,
+      readiness: ready,
+    };
+  }, [logs, muscleByExercise, healthMetrics, nowMs]);
+
   // Full chronological session history grouped by workout_session_id (or date)
   const sessionHistory = useMemo(() => {
     const groups = new Map<
@@ -367,6 +406,248 @@ export function StudentAnalyticsPanel({
           </span>
         </div>
       )}
+
+      {/* Analítica y Recuperación Pro (v4): Readiness + Recuperación Muscular + Empuje/Jalón + ACWR + Tendencia 7d */}
+      <section className="rounded-3xl border border-emerald-500/30 bg-gradient-to-br from-zinc-900/90 via-zinc-950 to-zinc-900/80 p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div
+              className={`flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-2xl border-2 font-black ${
+                readiness.tier === "high"
+                  ? "border-emerald-400 bg-emerald-500/15 text-emerald-300"
+                  : readiness.tier === "moderate"
+                    ? "border-amber-400 bg-amber-400/15 text-amber-300"
+                    : "border-rose-400 bg-rose-500/15 text-rose-300"
+              }`}
+            >
+              <span className="text-xl leading-none tabular-nums">
+                {readiness.score}
+              </span>
+              <span className="text-[9px] uppercase tracking-wider opacity-80">
+                / 100
+              </span>
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <BatteryCharging className="h-4 w-4 text-amber-400" />
+                <h3 className="text-sm font-bold text-white">
+                  Disposición del Día · {readiness.label}
+                </h3>
+              </div>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                {readiness.recommendation}
+              </p>
+              {readiness.signals.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {readiness.signals.map((sig) => (
+                    <span
+                      key={sig}
+                      className="rounded-full border border-zinc-800 bg-zinc-950 px-2 py-0.5 text-[10px] font-medium text-zinc-300"
+                    >
+                      {sig}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Recuperación muscular % por grupo */}
+        <div className="space-y-2 border-t border-zinc-800/80 pt-3.5">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-bold text-white">
+              Recuperación muscular estimada (%)
+            </p>
+            <div className="flex items-center gap-2 text-[10px] text-zinc-400">
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                Listo
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-amber-400" />
+                Recup.
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-rose-400" />
+                Fatiga
+              </span>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            {muscleRecovery.map((m) => (
+              <div
+                key={m.muscle}
+                className="rounded-xl border border-zinc-800/90 bg-zinc-950/75 p-2.5 space-y-1.5"
+              >
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="truncate font-semibold text-zinc-200">
+                    {MUSCLE_GROUP_LABELS[m.muscle].split(" / ")[0]}
+                  </span>
+                  <span
+                    className={`font-black tabular-nums ${
+                      m.status === "ready"
+                        ? "text-emerald-300"
+                        : m.status === "recovering"
+                          ? "text-amber-300"
+                          : "text-rose-300"
+                    }`}
+                  >
+                    {m.recoveryPct}%
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-900">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      m.status === "ready"
+                        ? "bg-emerald-500"
+                        : m.status === "recovering"
+                          ? "bg-amber-400"
+                          : "bg-rose-400"
+                    }`}
+                    style={{ width: `${m.recoveryPct}%` }}
+                  />
+                </div>
+                <p className="text-[10px] text-zinc-500">
+                  {m.hoursSinceLast === null
+                    ? "Fresco (sin fatiga)"
+                    : `Hace ${m.hoursSinceLast}h · ${m.lastSessionSets} ser.`}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* 3 Tarjetas Pro: Balance Empuje/Jalón · Carga Aguda/Crónica (ACWR) · Tendencia Peso 7d + HRV/VO2 */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 border-t border-zinc-800/80 pt-3.5">
+          {/* Empuje vs Jalón */}
+          <div className="rounded-2xl border border-zinc-800 bg-zinc-950/80 p-3.5 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-white">
+                <Scale className="h-3.5 w-3.5 text-emerald-400" />
+                Empuje vs. Jalón (14d)
+              </span>
+              <span
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                  pushPull.status === "balanced"
+                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                    : pushPull.status === "no_data"
+                      ? "border-zinc-800 bg-zinc-900 text-zinc-400"
+                      : "border-amber-400/40 bg-amber-400/15 text-amber-300"
+                }`}
+              >
+                {pushPull.label}
+              </span>
+            </div>
+            {pushPull.pushSets + pushPull.pullSets > 0 && (
+              <div className="space-y-1">
+                <div className="flex justify-between text-[11px] font-semibold">
+                  <span className="text-emerald-300">
+                    Empuje: {pushPull.pushSets} ser.
+                  </span>
+                  <span className="text-amber-300">
+                    Jalón: {pushPull.pullSets} ser.
+                  </span>
+                </div>
+                <div className="flex h-2 w-full overflow-hidden rounded-full bg-zinc-900">
+                  <div
+                    className="h-full bg-emerald-500"
+                    style={{
+                      width: `${Math.round((pushPull.pushSets / (pushPull.pushSets + pushPull.pullSets)) * 100)}%`,
+                    }}
+                  />
+                  <div
+                    className="h-full bg-amber-400"
+                    style={{
+                      width: `${Math.round((pushPull.pullSets / (pushPull.pushSets + pushPull.pullSets)) * 100)}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+            <p className="text-[11px] text-zinc-400 leading-relaxed">
+              {pushPull.message}
+            </p>
+          </div>
+
+          {/* Carga Aguda vs Crónica (ACWR) */}
+          <div className="rounded-2xl border border-zinc-800 bg-zinc-950/80 p-3.5 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-white">
+                <Gauge className="h-3.5 w-3.5 text-amber-400" />
+                Carga Aguda / Crónica
+              </span>
+              <span
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                  acwr.status === "optimal"
+                    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                    : acwr.status === "overload_risk"
+                      ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
+                      : "border-zinc-800 bg-zinc-900 text-zinc-400"
+                }`}
+              >
+                {acwr.label}
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between">
+              <span className="text-lg font-black text-white tabular-nums">
+                {acwr.ratio !== null ? `${acwr.ratio}×` : "—"}
+              </span>
+              <span className="text-[11px] text-zinc-400">
+                7d: <strong className="text-zinc-200">{acwr.acuteSets7d}</strong> ·
+                Media 28d:{" "}
+                <strong className="text-zinc-200">
+                  {acwr.chronicWeeklyAvg28d}
+                </strong>
+              </span>
+            </div>
+            <p className="text-[11px] text-zinc-400 leading-relaxed">
+              {acwr.message}
+            </p>
+          </div>
+
+          {/* Tendencia 7d + HRV & VO2 Max */}
+          <div className="rounded-2xl border border-zinc-800 bg-zinc-950/80 p-3.5 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-white">
+                <Wind className="h-3.5 w-3.5 text-sky-400" />
+                Tendencia 7d · HRV / VO₂
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 text-center">
+              <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-2">
+                <p className="text-[9px] uppercase text-zinc-500">Peso 7d</p>
+                <p className="mt-0.5 text-xs font-black text-white tabular-nums">
+                  {weightTrend.avg7dKg != null
+                    ? formatWeight(weightTrend.avg7dKg, weightUnit)
+                    : "—"}
+                </p>
+              </div>
+              <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-2">
+                <p className="text-[9px] uppercase text-zinc-500">HRV</p>
+                <p className="mt-0.5 text-xs font-black text-emerald-300 tabular-nums">
+                  {weightTrend.latestHrvMs != null
+                    ? `${weightTrend.latestHrvMs} ms`
+                    : "—"}
+                </p>
+              </div>
+              <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-2">
+                <p className="text-[9px] uppercase text-zinc-500">VO₂ Max</p>
+                <p className="mt-0.5 text-xs font-black text-amber-300 tabular-nums">
+                  {weightTrend.latestVo2Max != null
+                    ? weightTrend.latestVo2Max
+                    : "—"}
+                </p>
+              </div>
+            </div>
+            <p className="text-[11px] text-zinc-400 leading-relaxed">
+              {weightTrend.delta7dKg != null
+                ? `Cambio real semanal (media móvil): ${weightTrend.delta7dKg > 0 ? "+" : ""}${kgToDisplay(weightTrend.delta7dKg, weightUnit)} ${weightUnit}.`
+                : "Registra peso, HRV o VO₂ Max desde Apple Health para ver tu tendencia filtrada."}
+            </p>
+          </div>
+        </div>
+      </section>
 
       {/* Alertas de fatiga / estancamiento */}
       {alerts.length > 0 && (
@@ -506,24 +787,36 @@ export function StudentAnalyticsPanel({
             </h3>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
-            {topPRs.map((pr) => (
-              <div
-                key={pr.name}
-                className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3"
-              >
-                <p className="truncate text-xs font-semibold text-zinc-200">
-                  {pr.name}
-                </p>
-                <div className="mt-1.5 flex items-baseline justify-between">
-                  <span className="text-base font-black text-amber-300">
-                    {formatWeight(pr.maxWeightKg, weightUnit)}
-                  </span>
-                  <span className="text-[11px] text-zinc-400">
-                    1RM ~ {formatWeight(pr.best1RMKg, weightUnit)}
-                  </span>
+            {topPRs.map((pr) => {
+              const relRatio =
+                weightTrend.latestKg && weightTrend.latestKg > 20
+                  ? Math.round((pr.best1RMKg / weightTrend.latestKg) * 100) / 100
+                  : null;
+              return (
+                <div
+                  key={pr.name}
+                  className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3"
+                >
+                  <p className="truncate text-xs font-semibold text-zinc-200">
+                    {pr.name}
+                  </p>
+                  <div className="mt-1.5 flex items-baseline justify-between">
+                    <span className="text-base font-black text-amber-300">
+                      {formatWeight(pr.maxWeightKg, weightUnit)}
+                    </span>
+                    <span className="text-[11px] text-zinc-400">
+                      1RM ~ {formatWeight(pr.best1RMKg, weightUnit)}
+                    </span>
+                  </div>
+                  {relRatio !== null && (
+                    <p className="mt-1 text-[10px] font-semibold text-emerald-300">
+                      Fuerza relativa: {relRatio}× peso corp. ·{" "}
+                      {getRelativeStrengthLabel(relRatio)}
+                    </p>
+                  )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}

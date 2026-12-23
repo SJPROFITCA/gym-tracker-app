@@ -50,6 +50,13 @@ export function enqueueOfflineLog(item: QueuedWorkoutLog): QueuedWorkoutLog[] {
   return next;
 }
 
+export function removeOfflineLog(localId: string): QueuedWorkoutLog[] {
+  const current = readOfflineQueue();
+  const next = current.filter((item) => item.localId !== localId);
+  writeOfflineQueue(next);
+  return next;
+}
+
 export async function flushOfflineQueue(): Promise<{
   syncedLogs: WorkoutLog[];
   remaining: QueuedWorkoutLog[];

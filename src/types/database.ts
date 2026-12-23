@@ -176,6 +176,8 @@ export interface HealthMetric {
   active_energy_kcal: number | null;
   steps: number | null;
   sleep_hours: number | null;
+  hrv_ms: number | null;
+  vo2_max: number | null;
   raw_payload: Record<string, unknown> | null;
   created_at: string;
 }
