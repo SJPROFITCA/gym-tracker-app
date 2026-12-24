@@ -10,6 +10,8 @@ export type WeightUnit = "kg" | "lb";
 
 export type HistoryAccess = "last_10_days" | "full";
 
+export type WeeklyRingStyle = "rings" | "chrono" | "capsules" | "orbit";
+
 export type SessionType = "carga_alta" | "carga_baja" | "tecnica";
 
 export type MuscleGroup =
@@ -59,6 +61,10 @@ export interface Profile {
   payment_due_day: number | null;
   payment_next_due_date: string | null;
   payment_last_paid_at: string | null;
+  weekly_goal_gym: number;
+  weekly_goal_cardio: number;
+  weekly_goal_abs: number;
+  weekly_ring_style: WeeklyRingStyle;
   created_at: string;
   updated_at: string;
 }

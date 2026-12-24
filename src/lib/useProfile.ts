@@ -3,7 +3,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import type { Profile, WeightUnit } from "@/types/database";
+import type { Profile, WeeklyRingStyle, WeightUnit } from "@/types/database";
+
+function normalizeProfile(raw: Profile): Profile {
+  return {
+    ...raw,
+    weight_unit: raw.weight_unit || "kg",
+    history_access: raw.history_access || "full",
+    weekly_goal_gym: raw.weekly_goal_gym ?? 5,
+    weekly_goal_cardio: raw.weekly_goal_cardio ?? 3,
+    weekly_goal_abs: raw.weekly_goal_abs ?? 2,
+    weekly_ring_style: (raw.weekly_ring_style as WeeklyRingStyle) || "rings",
+  };
+}
 
 export function useProfile(options?: { requireAuth?: boolean }) {
   const requireAuth = options?.requireAuth ?? true;
@@ -38,11 +50,7 @@ export function useProfile(options?: { requireAuth?: boolean }) {
         setError(profileErr.message);
         setProfile(null);
       } else {
-        setProfile({
-          ...(data as Profile),
-          weight_unit: (data as Profile).weight_unit || "kg",
-          history_access: (data as Profile).history_access || "full",
-        });
+        setProfile(normalizeProfile(data as Profile));
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error al cargar sesión");
@@ -64,11 +72,7 @@ export function useProfile(options?: { requireAuth?: boolean }) {
         .eq("id", user.id)
         .single();
       if (data) {
-        setProfile({
-          ...(data as Profile),
-          weight_unit: (data as Profile).weight_unit || "kg",
-          history_access: (data as Profile).history_access || "full",
-        });
+        setProfile(normalizeProfile(data as Profile));
       }
     } catch {
       // ignore silent refresh failures
@@ -102,11 +106,34 @@ export function useProfile(options?: { requireAuth?: boolean }) {
     [profile]
   );
 
+  const updateWeeklyPreferences = useCallback(
+    async (patch: {
+      weekly_goal_gym?: number;
+      weekly_goal_cardio?: number;
+      weekly_goal_abs?: number;
+      weekly_ring_style?: WeeklyRingStyle;
+    }) => {
+      if (!profile) return;
+      setProfile((prev) => (prev ? { ...prev, ...patch } : prev));
+      const supabase = createClient();
+      await supabase.from("profiles").update(patch).eq("id", profile.id);
+    },
+    [profile]
+  );
+
   const signOut = useCallback(async () => {
     const supabase = createClient();
     await supabase.auth.signOut();
     router.replace("/login");
   }, [router]);
 
-  return { profile, loading, error, refresh, updateWeightUnit, signOut };
+  return {
+    profile,
+    loading,
+    error,
+    refresh,
+    updateWeightUnit,
+    updateWeeklyPreferences,
+    signOut,
+  };
 }

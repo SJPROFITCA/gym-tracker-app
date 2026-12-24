@@ -67,6 +67,7 @@ import { StudentAnalyticsPanel } from "@/components/trainer/StudentAnalyticsPane
 import { AppleHealthPanel } from "@/components/student/AppleHealthPanel";
 import { StudentOnboardingModal } from "@/components/student/StudentOnboardingModal";
 import { SoloRoutineBuilder } from "@/components/student/SoloRoutineBuilder";
+import { WeeklyProgressCircles } from "@/components/WeeklyProgressCircles";
 import type {
   BlockExercise,
   ExerciseCatalogItem,
@@ -109,6 +110,7 @@ export default function StudentGymPage() {
     loading: authLoading,
     refresh: refreshProfile,
     updateWeightUnit,
+    updateWeeklyPreferences,
     signOut,
   } = useProfile();
 
@@ -1066,6 +1068,18 @@ export default function StudentGymPage() {
             <span className="truncate">Salud</span>
           </button>
         </div>
+
+        {!loadingData && (activeTab === "gym" || activeTab === "progress") && (
+          <WeeklyProgressCircles
+            logs={logs}
+            catalog={catalog}
+            goalGym={profile.weekly_goal_gym}
+            goalCardio={profile.weekly_goal_cardio}
+            goalAbs={profile.weekly_goal_abs}
+            ringStyle={profile.weekly_ring_style}
+            onSavePreferences={updateWeeklyPreferences}
+          />
+        )}
 
         {loadingData ? (
           <div className="flex justify-center py-14">

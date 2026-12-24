@@ -59,6 +59,7 @@ import { AppShell } from "@/components/AppShell";
 import { ExerciseMediaPreview } from "@/components/ExerciseMediaPreview";
 import { ExercisePickerModal } from "@/components/ExercisePickerModal";
 import { StudentAnalyticsPanel } from "@/components/trainer/StudentAnalyticsPanel";
+import { WeeklyProgressCircles } from "@/components/WeeklyProgressCircles";
 import type {
   BlockExercise,
   CardioIntensity,
@@ -1813,14 +1814,33 @@ export default function TrainerDashboardPage() {
             <Loader2 className="h-6 w-6 animate-spin text-emerald-400" />
           </div>
         ) : activeTab === "analytics" ? (
-          <StudentAnalyticsPanel
-            studentId={selectedStudentId}
-            logs={logs}
-            healthMetrics={healthMetrics}
-            weightUnit={unit}
-            catalog={catalog}
-            canEditBodyProgress={selectedStudentId === profile.id}
-          />
+          <div className="space-y-4">
+            <WeeklyProgressCircles
+              logs={logs}
+              catalog={catalog}
+              goalGym={selectedStudentObj?.weekly_goal_gym ?? profile.weekly_goal_gym}
+              goalCardio={
+                selectedStudentObj?.weekly_goal_cardio ??
+                profile.weekly_goal_cardio
+              }
+              goalAbs={
+                selectedStudentObj?.weekly_goal_abs ?? profile.weekly_goal_abs
+              }
+              ringStyle={
+                selectedStudentObj?.weekly_ring_style ??
+                profile.weekly_ring_style
+              }
+              readOnly
+            />
+            <StudentAnalyticsPanel
+              studentId={selectedStudentId}
+              logs={logs}
+              healthMetrics={healthMetrics}
+              weightUnit={unit}
+              catalog={catalog}
+              canEditBodyProgress={selectedStudentId === profile.id}
+            />
+          </div>
         ) : (
           <div className="space-y-4">
             {/* Create Routine / Template Form */}
