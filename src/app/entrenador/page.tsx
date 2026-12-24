@@ -21,6 +21,7 @@ import {
   Layers,
   Link2,
   Loader2,
+  MapPin,
   MessageCircle,
   Pencil,
   Plus,
@@ -1429,14 +1430,17 @@ export default function TrainerDashboardPage() {
                       </p>
                       {t.student && (
                         <div className="mt-1 flex flex-wrap items-center gap-1">
-                          {t.student.age || t.student.sex || t.student.experience_level ? (
+                          {t.student.age ||
+                          t.student.sex ||
+                          t.student.experience_level ||
+                          t.student.gym_name ? (
                             <>
                               {t.student.age && (
                                 <span className="rounded bg-zinc-900 border border-zinc-800 px-1.5 py-0.5 text-[9px] font-semibold text-zinc-300">
                                   {t.student.age}a
                                 </span>
                               )}
-                              {t.student.sex && (
+                              {t.student.sex && STUDENT_SEX_LABELS[t.student.sex] && (
                                 <span className="rounded bg-zinc-900 border border-zinc-800 px-1.5 py-0.5 text-[9px] font-semibold text-zinc-300">
                                   {STUDENT_SEX_LABELS[t.student.sex].short}
                                 </span>
@@ -1444,6 +1448,12 @@ export default function TrainerDashboardPage() {
                               {t.student.experience_level && (
                                 <span className="rounded bg-amber-400/15 border border-amber-400/35 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
                                   {EXPERIENCE_LEVEL_LABELS[t.student.experience_level]}
+                                </span>
+                              )}
+                              {t.student.gym_name && (
+                                <span className="inline-flex items-center gap-0.5 rounded bg-sky-500/12 border border-sky-500/30 px-1.5 py-0.5 text-[9px] font-semibold text-sky-300 max-w-full truncate">
+                                  <MapPin className="h-2.5 w-2.5 shrink-0" />
+                                  <span className="truncate">{t.student.gym_name}</span>
                                 </span>
                               )}
                             </>
@@ -1494,11 +1504,12 @@ export default function TrainerDashboardPage() {
                           {selectedStudentObj.age} años
                         </span>
                       )}
-                      {selectedStudentObj.sex && (
-                        <span className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
-                          {STUDENT_SEX_LABELS[selectedStudentObj.sex].label}
-                        </span>
-                      )}
+                      {selectedStudentObj.sex &&
+                        STUDENT_SEX_LABELS[selectedStudentObj.sex] && (
+                          <span className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
+                            {STUDENT_SEX_LABELS[selectedStudentObj.sex].label}
+                          </span>
+                        )}
                       {selectedStudentObj.experience_level && (
                         <span className="rounded-md border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
                           Nivel:{" "}
@@ -1507,6 +1518,12 @@ export default function TrainerDashboardPage() {
                               selectedStudentObj.experience_level
                             ]
                           }
+                        </span>
+                      )}
+                      {selectedStudentObj.gym_name && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-sky-500/35 bg-sky-500/12 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
+                          <MapPin className="h-3 w-3 shrink-0" />
+                          <span>{selectedStudentObj.gym_name}</span>
                         </span>
                       )}
                     </div>

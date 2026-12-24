@@ -6,6 +6,7 @@ import {
   Check,
   KeyRound,
   Loader2,
+  MapPin,
   Search,
   Shield,
   Trash2,
@@ -34,6 +35,7 @@ interface AdminUserRow {
   age: number | null;
   sex: StudentSex | null;
   experience_level: ExperienceLevel | null;
+  gym_name: string | null;
   training_mode: TrainingMode;
   onboarding_completed: boolean;
   created_at: string;
@@ -126,7 +128,8 @@ export default function AdminDashboardPage() {
       if (
         q &&
         !u.full_name.toLowerCase().includes(q) &&
-        !(u.email || "").toLowerCase().includes(q)
+        !(u.email || "").toLowerCase().includes(q) &&
+        !(u.gym_name || "").toLowerCase().includes(q)
       ) {
         return false;
       }
@@ -451,10 +454,18 @@ export default function AdminDashboardPage() {
                     <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
                       <span>{u.email}</span>
                       {u.age && <span>· {u.age} años</span>}
-                      {u.sex && <span>· {STUDENT_SEX_LABELS[u.sex].label}</span>}
+                      {u.sex && STUDENT_SEX_LABELS[u.sex] && (
+                        <span>· {STUDENT_SEX_LABELS[u.sex].label}</span>
+                      )}
                       {u.experience_level && (
                         <span className="text-amber-300 font-semibold">
                           · {EXPERIENCE_LEVEL_LABELS[u.experience_level]}
+                        </span>
+                      )}
+                      {u.gym_name && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-sky-500/35 bg-sky-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                          <MapPin className="h-2.5 w-2.5 shrink-0" />
+                          <span>{u.gym_name}</span>
                         </span>
                       )}
                       <span>

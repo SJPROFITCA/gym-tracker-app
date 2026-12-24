@@ -1,6 +1,6 @@
 export type UserRole = "entrenador" | "alumno" | "admin";
 
-export type StudentSex = "masculino" | "femenino" | "otro";
+export type StudentSex = "masculino" | "femenino";
 
 export type ExperienceLevel = "base" | "intermedio" | "avanzado" | "elite";
 
@@ -56,6 +56,7 @@ export interface Profile {
   age: number | null;
   sex: StudentSex | null;
   experience_level: ExperienceLevel | null;
+  gym_name: string | null;
   training_mode: TrainingMode;
   onboarding_completed: boolean;
   payment_due_day: number | null;

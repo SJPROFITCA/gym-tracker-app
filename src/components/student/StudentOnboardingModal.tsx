@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Check, Dumbbell, Loader2, ShieldCheck, User, Users, X } from "lucide-react";
+import { Check, Dumbbell, Loader2, MapPin, ShieldCheck, User, Users, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import {
   EXPERIENCE_LEVEL_LABELS,
@@ -36,10 +36,13 @@ export function StudentOnboardingModal({
   onSaved,
 }: StudentOnboardingModalProps) {
   const [age, setAge] = useState<string>(profile.age ? String(profile.age) : "");
-  const [sex, setSex] = useState<StudentSex>(profile.sex || "masculino");
+  const [sex, setSex] = useState<StudentSex>(
+    profile.sex === "femenino" ? "femenino" : "masculino"
+  );
   const [level, setLevel] = useState<ExperienceLevel>(
     profile.experience_level || "base"
   );
+  const [gymName, setGymName] = useState<string>(profile.gym_name || "");
   const [trainingMode, setTrainingMode] = useState<TrainingMode>(
     profile.training_mode || "con_entrenador"
   );
@@ -54,8 +57,9 @@ export function StudentOnboardingModal({
   useEffect(() => {
     if (!open) return;
     setAge(profile.age ? String(profile.age) : "");
-    setSex(profile.sex || "masculino");
+    setSex(profile.sex === "femenino" ? "femenino" : "masculino");
     setLevel(profile.experience_level || "base");
+    setGymName(profile.gym_name || "");
     setTrainingMode(profile.training_mode || "con_entrenador");
     setSelectedTrainerId(profile.trainer_id || "");
     setError(null);
@@ -110,6 +114,7 @@ export function StudentOnboardingModal({
           p_training_mode: trainingMode,
           p_trainer_id:
             trainingMode === "con_entrenador" ? selectedTrainerId : null,
+          p_gym_name: gymName.trim() || null,
         }
       );
       if (rpcErr) throw rpcErr;
@@ -187,23 +192,21 @@ export function StudentOnboardingModal({
               <label className="mb-1.5 block text-xs font-semibold text-zinc-300">
                 2. Sexo *
               </label>
-              <div className="grid grid-cols-3 gap-1.5">
-                {(["masculino", "femenino", "otro"] as StudentSex[]).map(
-                  (opt) => (
-                    <button
-                      key={opt}
-                      type="button"
-                      onClick={() => setSex(opt)}
-                      className={`rounded-xl border py-2.5 text-xs font-semibold transition ${
-                        sex === opt
-                          ? "border-emerald-500 bg-emerald-500/20 text-white"
-                          : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white"
-                      }`}
-                    >
-                      {STUDENT_SEX_LABELS[opt].label}
-                    </button>
-                  )
-                )}
+              <div className="grid grid-cols-2 gap-1.5">
+                {(["masculino", "femenino"] as StudentSex[]).map((opt) => (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => setSex(opt)}
+                    className={`rounded-xl border py-2.5 text-xs font-semibold transition ${
+                      sex === opt
+                        ? "border-emerald-500 bg-emerald-500/20 text-white"
+                        : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white"
+                    }`}
+                  >
+                    {STUDENT_SEX_LABELS[opt].label}
+                  </button>
+                ))}
               </div>
             </div>
           </div>
@@ -231,10 +234,28 @@ export function StudentOnboardingModal({
             </div>
           </div>
 
-          {/* 4. Entrenar con entrenador o por su cuenta */}
+          {/* 4. Nombre del Gym */}
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-zinc-300">
+              4. Nombre del Gym donde entrenas
+            </label>
+            <div className="relative">
+              <MapPin className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+              <input
+                type="text"
+                maxLength={80}
+                value={gymName}
+                onChange={(e) => setGymName(e.target.value)}
+                placeholder="Ej: Gold's Gym, Smart Fit, Gym local..."
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-900 pl-10 pr-3.5 py-2.5 text-sm font-medium text-white outline-none focus:border-emerald-500"
+              />
+            </div>
+          </div>
+
+          {/* 5. Entrenar con entrenador o por su cuenta */}
           <div className="space-y-2.5">
             <label className="block text-xs font-semibold text-zinc-300">
-              4. ¿Cómo vas a entrenar? *
+              5. ¿Cómo vas a entrenar? *
             </label>
             <div className="grid grid-cols-2 gap-2.5">
               <button

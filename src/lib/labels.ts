@@ -160,5 +160,4 @@ export const EXPERIENCE_LEVELS: ExperienceLevel[] = [
 export const STUDENT_SEX_LABELS: Record<StudentSex, { label: string; short: string }> = {
   masculino: { label: "Masculino", short: "H" },
   femenino: { label: "Femenino", short: "M" },
-  otro: { label: "Otro", short: "Otro" },
 };
