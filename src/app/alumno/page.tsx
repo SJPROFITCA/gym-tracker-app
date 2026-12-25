@@ -1069,7 +1069,20 @@ export default function StudentGymPage() {
           </button>
         </div>
 
-        {!loadingData && (activeTab === "gym" || activeTab === "progress") && (
+        {!loadingData && activeTab === "gym" && (
+          <WeeklyProgressCircles
+            logs={logs}
+            catalog={catalog}
+            goalGym={profile.weekly_goal_gym}
+            goalCardio={profile.weekly_goal_cardio}
+            goalAbs={profile.weekly_goal_abs}
+            ringStyle="capsules"
+            allowedStyles={["capsules"]}
+            onSavePreferences={updateWeeklyPreferences}
+          />
+        )}
+
+        {!loadingData && activeTab === "progress" && (
           <WeeklyProgressCircles
             logs={logs}
             catalog={catalog}
@@ -1077,6 +1090,7 @@ export default function StudentGymPage() {
             goalCardio={profile.weekly_goal_cardio}
             goalAbs={profile.weekly_goal_abs}
             ringStyle={profile.weekly_ring_style}
+            allowedStyles={["rings", "chrono", "orbit"]}
             onSavePreferences={updateWeeklyPreferences}
           />
         )}

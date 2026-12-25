@@ -35,6 +35,7 @@ interface WeeklyProgressCirclesProps {
   goalCardio: number;
   goalAbs: number;
   ringStyle: WeeklyRingStyle;
+  allowedStyles?: WeeklyRingStyle[];
   readOnly?: boolean;
   onSavePreferences?: (patch: {
     weekly_goal_gym?: number;
@@ -173,11 +174,22 @@ export function WeeklyProgressCircles({
   goalCardio,
   goalAbs,
   ringStyle,
+  allowedStyles,
   readOnly = false,
   onSavePreferences,
 }: WeeklyProgressCirclesProps) {
+  const availableStyles = useMemo(() => {
+    if (!allowedStyles || allowedStyles.length === 0) return STYLE_ORDER;
+    const filtered = STYLE_ORDER.filter((s) => allowedStyles.includes(s.id));
+    return filtered.length > 0 ? filtered : STYLE_ORDER;
+  }, [allowedStyles]);
+
   const [nowDate, setNowDate] = useState<Date | null>(null);
-  const [localStyle, setLocalStyle] = useState<WeeklyRingStyle>(ringStyle);
+  const [localStyle, setLocalStyle] = useState<WeeklyRingStyle>(() =>
+    availableStyles.some((s) => s.id === ringStyle)
+      ? ringStyle
+      : availableStyles[0].id
+  );
   const [editingGoals, setEditingGoals] = useState(false);
   const [draftGym, setDraftGym] = useState(goalGym);
   const [draftCardio, setDraftCardio] = useState(goalCardio);
@@ -189,8 +201,12 @@ export function WeeklyProgressCircles({
   }, []);
 
   useEffect(() => {
-    setLocalStyle(ringStyle);
-  }, [ringStyle]);
+    setLocalStyle(
+      availableStyles.some((s) => s.id === ringStyle)
+        ? ringStyle
+        : availableStyles[0].id
+    );
+  }, [ringStyle, availableStyles]);
 
   useEffect(() => {
     setDraftGym(goalGym);
@@ -205,14 +221,17 @@ export function WeeklyProgressCircles({
 
   const currentStyleIdx = Math.max(
     0,
-    STYLE_ORDER.findIndex((s) => s.id === localStyle)
+    availableStyles.findIndex((s) => s.id === localStyle)
   );
-  const currentStyleMeta = STYLE_ORDER[currentStyleIdx] || STYLE_ORDER[0];
+  const currentStyleMeta = availableStyles[currentStyleIdx] || availableStyles[0];
+  const activeStyle = currentStyleMeta.id;
 
   function handleCycleStyle(delta: -1 | 1) {
+    if (availableStyles.length <= 1) return;
     const nextIdx =
-      (currentStyleIdx + delta + STYLE_ORDER.length) % STYLE_ORDER.length;
-    const nextStyle = STYLE_ORDER[nextIdx].id;
+      (currentStyleIdx + delta + availableStyles.length) %
+      availableStyles.length;
+    const nextStyle = availableStyles[nextIdx].id;
     setLocalStyle(nextStyle);
     if (!readOnly && onSavePreferences) {
       onSavePreferences({ weekly_ring_style: nextStyle });
@@ -314,30 +333,32 @@ export function WeeklyProgressCircles({
             </button>
           )}
 
-          {/* Left / Right Style Carousel Buttons */}
-          <div className="inline-flex items-center rounded-xl border border-zinc-800 bg-zinc-950 p-0.5">
-            <button
-              type="button"
-              onClick={() => handleCycleStyle(-1)}
-              aria-label="Estilo anterior"
-              title="Cambiar estilo de gráfica (anterior)"
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-300 hover:bg-zinc-800 hover:text-white transition"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <span className="px-2 text-[11px] font-bold text-zinc-200 select-none min-w-[74px] text-center">
-              {currentStyleMeta.label}
-            </span>
-            <button
-              type="button"
-              onClick={() => handleCycleStyle(1)}
-              aria-label="Siguiente estilo"
-              title="Cambiar estilo de gráfica (siguiente)"
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-300 hover:bg-zinc-800 hover:text-white transition"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
+          {/* Left / Right Style Carousel Buttons (only when multiple styles allowed) */}
+          {availableStyles.length > 1 && (
+            <div className="inline-flex items-center rounded-xl border border-zinc-800 bg-zinc-950 p-0.5">
+              <button
+                type="button"
+                onClick={() => handleCycleStyle(-1)}
+                aria-label="Estilo anterior"
+                title="Cambiar estilo de gráfica (anterior)"
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-300 hover:bg-zinc-800 hover:text-white transition"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <span className="px-2 text-[11px] font-bold text-zinc-200 select-none min-w-[74px] text-center">
+                {currentStyleMeta.label}
+              </span>
+              <button
+                type="button"
+                onClick={() => handleCycleStyle(1)}
+                aria-label="Siguiente estilo"
+                title="Cambiar estilo de gráfica (siguiente)"
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-300 hover:bg-zinc-800 hover:text-white transition"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -425,7 +446,7 @@ export function WeeklyProgressCircles({
       {/* ========================================================
           STYLE 1: ANILLOS (OPCIÓN 1 — HYPRO RINGS)
           ======================================================== */}
-      {localStyle === "rings" && (
+      {activeStyle === "rings" && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           {/* 1. Entrenar L-D */}
           <div className="rounded-2xl border border-zinc-800/90 bg-zinc-950/85 p-2.5 flex flex-col items-center">
@@ -674,7 +695,7 @@ export function WeeklyProgressCircles({
       {/* ========================================================
           STYLE 2: CRONÓGRAFO (OPCIÓN 4 — BEZEL DE LUJO)
           ======================================================== */}
-      {localStyle === "chrono" && (
+      {activeStyle === "chrono" && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           {[
             {
@@ -854,7 +875,7 @@ export function WeeklyProgressCircles({
       {/* ========================================================
           STYLE 3: CÁPSULAS MODULARES (OPCIÓN 5 — ULTRA MÓVIL)
           ======================================================== */}
-      {localStyle === "capsules" && (
+      {activeStyle === "capsules" && (
         <div className="space-y-2">
           {/* Row 1: Entrenar */}
           <div className="rounded-2xl border border-zinc-800/90 bg-zinc-950/85 px-3 py-2.5 flex items-center gap-3">
@@ -1117,7 +1138,7 @@ export function WeeklyProgressCircles({
       {/* ========================================================
           STYLE 4: ÓRBITA CON NODOS (OPCIÓN 6 — FUTURISTA)
           ======================================================== */}
-      {localStyle === "orbit" && (
+      {activeStyle === "orbit" && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           {[
             {
@@ -1314,7 +1335,7 @@ export function WeeklyProgressCircles({
       )}
 
       {/* Compact 6-Muscle Legend (shown on circular grid styles 1, 4, 6) */}
-      {localStyle !== "capsules" && (
+      {activeStyle !== "capsules" && (
         <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-zinc-800/80 pt-2.5">
           <div className="flex flex-wrap items-center gap-1">
             {summary.muscles.map((m) => (
