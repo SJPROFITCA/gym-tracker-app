@@ -46,17 +46,40 @@
   --color-amber-200: #fff099;
 }
 
+html {
+  background-color: #07090f;
+  overscroll-behavior-y: none;
+}
+
 body {
+  min-height: 100dvh;
   background-color: var(--background);
   background-image:
     radial-gradient(65% 42% at 10% 4%, rgba(0, 123, 255, 0.2) 0%, rgba(0, 123, 255, 0) 65%),
     radial-gradient(48% 36% at 90% 8%, rgba(255, 209, 0, 0.1) 0%, rgba(255, 209, 0, 0) 62%),
     radial-gradient(55% 45% at 50% 96%, rgba(56, 189, 248, 0.1) 0%, rgba(7, 9, 15, 0) 72%),
     linear-gradient(180deg, #090e1a 0%, #07090f 55%, #05070c 100%);
-  background-attachment: fixed;
+  background-repeat: no-repeat;
   color: var(--foreground);
   font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* iOS / Android PWA safe-area utilities (Dynamic Island, Notch & Home Indicator) */
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pt-safe-page {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 1.5rem);
+}
+
+.pb-safe-page {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1.5rem);
 }
 
 /* HYPRO ULTRA Smoky Glass Card */

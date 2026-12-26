@@ -50,9 +50,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="es"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased dark`}
+      className={`${geistSans.variable} ${geistMono.variable} antialiased dark`}
     >
-      <body className="min-h-full flex flex-col bg-zinc-950 text-zinc-100 selection:bg-emerald-500/30 selection:text-emerald-200">
+      <body className="min-h-[100dvh] flex flex-col text-zinc-100 selection:bg-emerald-500/30 selection:text-emerald-200">
         <ServiceWorkerRegister />
         {children}
       </body>

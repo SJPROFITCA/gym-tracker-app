@@ -126,7 +126,7 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center bg-zinc-950 px-5 py-10">
+    <main className="flex min-h-[100dvh] flex-col items-center justify-center bg-transparent px-5 pt-safe-page pb-safe-page">
       <div className="w-full max-w-md space-y-6">
         <div className="flex flex-col items-center text-center space-y-3">
           <div className="h-32 w-32 overflow-hidden rounded-3xl border border-zinc-800/90 bg-[#07090F] shadow-[0_14px_38px_rgba(0,0,0,0.65)]">

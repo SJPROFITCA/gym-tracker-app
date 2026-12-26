@@ -87,9 +87,9 @@ export function AppShell({
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-transparent text-zinc-100 pb-safe">
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#07090f]/75 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3">
+    <div className="min-h-[100dvh] flex flex-col bg-transparent text-zinc-100 pb-safe">
+      <header className="sticky top-0 z-30 pt-safe border-b border-white/10 bg-[#07090f]/82 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3.5 sm:px-4 py-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="h-9 w-9 shrink-0 overflow-hidden rounded-xl border border-zinc-800 bg-[#07090F]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -196,18 +196,18 @@ export function AppShell({
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-5">
+      <main className="mx-auto w-full max-w-5xl flex-1 px-3.5 sm:px-4 pt-4 pb-8">
         {children}
       </main>
 
       {/* Settings Modal (kg/lb, Student Profile/Trainer, Change Password) */}
       {settingsOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 pt-safe p-0 sm:p-4 backdrop-blur-sm"
           onClick={() => setSettingsOpen(false)}
         >
           <div
-            className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-zinc-800 bg-zinc-950 p-5 space-y-5 shadow-2xl"
+            className="max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-zinc-800 bg-zinc-950 p-5 pb-safe-page space-y-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
