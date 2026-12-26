@@ -61,6 +61,7 @@ import { ExerciseMediaPreview } from "@/components/ExerciseMediaPreview";
 import { ExercisePickerModal } from "@/components/ExercisePickerModal";
 import { StudentAnalyticsPanel } from "@/components/trainer/StudentAnalyticsPanel";
 import { WeeklyProgressCircles } from "@/components/WeeklyProgressCircles";
+import { ProgresoProOverview } from "@/components/progress/ProgresoProOverview";
 import type {
   BlockExercise,
   CardioIntensity,
@@ -1846,6 +1847,38 @@ export default function TrainerDashboardPage() {
               ringStyle={
                 selectedStudentObj?.weekly_ring_style ??
                 profile.weekly_ring_style
+              }
+              readOnly
+            />
+            <ProgresoProOverview
+              studentId={selectedStudentId}
+              studentName={
+                selectedStudentObj?.full_name ||
+                profile.full_name ||
+                "Alumno"
+              }
+              logs={logs}
+              healthMetrics={healthMetrics}
+              catalog={catalog}
+              weightUnit={unit}
+              weeklyGoalGym={
+                selectedStudentObj?.weekly_goal_gym ?? profile.weekly_goal_gym
+              }
+              personalGoalTitle={
+                selectedStudentObj?.personal_goal_title ??
+                profile.personal_goal_title
+              }
+              personalGoalDate={
+                selectedStudentObj?.personal_goal_date ??
+                profile.personal_goal_date
+              }
+              personalGoalStartDate={
+                selectedStudentObj?.personal_goal_start_date ??
+                profile.personal_goal_start_date
+              }
+              personalGoalTargetWeightKg={
+                selectedStudentObj?.personal_goal_target_weight_kg ??
+                profile.personal_goal_target_weight_kg
               }
               readOnly
             />

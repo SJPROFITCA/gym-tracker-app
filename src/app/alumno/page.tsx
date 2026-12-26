@@ -68,6 +68,7 @@ import { AppleHealthPanel } from "@/components/student/AppleHealthPanel";
 import { StudentOnboardingModal } from "@/components/student/StudentOnboardingModal";
 import { SoloRoutineBuilder } from "@/components/student/SoloRoutineBuilder";
 import { WeeklyProgressCircles } from "@/components/WeeklyProgressCircles";
+import { ProgresoProOverview } from "@/components/progress/ProgresoProOverview";
 import type {
   BlockExercise,
   ExerciseCatalogItem,
@@ -111,6 +112,7 @@ export default function StudentGymPage() {
     refresh: refreshProfile,
     updateWeightUnit,
     updateWeeklyPreferences,
+    updatePersonalGoal,
     signOut,
   } = useProfile();
 
@@ -1108,15 +1110,31 @@ export default function StudentGymPage() {
             onPreviewExercise={(ex) => setPreviewExercise(ex)}
           />
         ) : activeTab === "progress" ? (
-          <StudentAnalyticsPanel
-            studentId={profile.id}
-            logs={visibleLogsForHistory}
-            healthMetrics={visibleHealthForHistory}
-            weightUnit={unit}
-            catalog={catalog}
-            canEditBodyProgress
-            historyWindowDays={isLimitedTo10Days ? 10 : null}
-          />
+          <div className="space-y-5">
+            <ProgresoProOverview
+              studentId={profile.id}
+              studentName={profile.full_name || "Atleta"}
+              logs={visibleLogsForHistory}
+              healthMetrics={visibleHealthForHistory}
+              catalog={catalog}
+              weightUnit={unit}
+              weeklyGoalGym={profile.weekly_goal_gym}
+              personalGoalTitle={profile.personal_goal_title}
+              personalGoalDate={profile.personal_goal_date}
+              personalGoalStartDate={profile.personal_goal_start_date}
+              personalGoalTargetWeightKg={profile.personal_goal_target_weight_kg}
+              onSavePersonalGoal={updatePersonalGoal}
+            />
+            <StudentAnalyticsPanel
+              studentId={profile.id}
+              logs={visibleLogsForHistory}
+              healthMetrics={visibleHealthForHistory}
+              weightUnit={unit}
+              catalog={catalog}
+              canEditBodyProgress
+              historyWindowDays={isLimitedTo10Days ? 10 : null}
+            />
+          </div>
         ) : activeTab === "health" ? (
           <AppleHealthPanel profile={profile} onSaved={loadData} />
         ) : routines.length === 0 ? (

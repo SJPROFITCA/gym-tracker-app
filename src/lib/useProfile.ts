@@ -121,6 +121,21 @@ export function useProfile(options?: { requireAuth?: boolean }) {
     [profile]
   );
 
+  const updatePersonalGoal = useCallback(
+    async (patch: {
+      personal_goal_title: string | null;
+      personal_goal_date: string | null;
+      personal_goal_start_date: string | null;
+      personal_goal_target_weight_kg: number | null;
+    }) => {
+      if (!profile) return;
+      setProfile((prev) => (prev ? { ...prev, ...patch } : prev));
+      const supabase = createClient();
+      await supabase.from("profiles").update(patch).eq("id", profile.id);
+    },
+    [profile]
+  );
+
   const signOut = useCallback(async () => {
     const supabase = createClient();
     await supabase.auth.signOut();
@@ -134,6 +149,7 @@ export function useProfile(options?: { requireAuth?: boolean }) {
     refresh,
     updateWeightUnit,
     updateWeeklyPreferences,
+    updatePersonalGoal,
     signOut,
   };
 }

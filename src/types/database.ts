@@ -66,6 +66,10 @@ export interface Profile {
   weekly_goal_cardio: number;
   weekly_goal_abs: number;
   weekly_ring_style: WeeklyRingStyle;
+  personal_goal_title: string | null;
+  personal_goal_date: string | null;
+  personal_goal_start_date: string | null;
+  personal_goal_target_weight_kg: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -228,4 +232,15 @@ export interface ProgressPhoto {
   weight_kg: number | null;
   notes: string | null;
   created_at: string;
+}
+
+export interface DailyHabitLog {
+  id: string;
+  student_id: string;
+  log_date: string;
+  water_done: boolean;
+  protein_done: boolean;
+  creatine_done: boolean;
+  sleep_done: boolean;
+  updated_at: string;
 }

@@ -281,7 +281,7 @@ export function WeeklyProgressCircles({
   const absColor = absMet ? "#FFD100" : "#A78BFA";
 
   return (
-    <section className="rounded-3xl border border-zinc-800 bg-zinc-900/75 p-3.5 sm:p-4 space-y-3">
+    <section className="hypro-glass rounded-3xl p-3.5 sm:p-4 space-y-3">
       {/* Top Bar: Objetivo + Style Switcher (Left / Right) */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
