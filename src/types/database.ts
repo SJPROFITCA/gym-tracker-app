@@ -74,6 +74,18 @@ export interface Profile {
   updated_at: string;
 }
 
+export interface Exercise3DMuscle {
+  name: string;
+  labelEs: string;
+  share: number;
+}
+
+export interface Exercise3DMistake {
+  id: string;
+  region: string;
+  labelEs: string;
+}
+
 export interface ExerciseCatalogItem {
   id: string;
   slug: string | null;
@@ -87,6 +99,10 @@ export interface ExerciseCatalogItem {
   image_end_url: string | null;
   gif_url: string | null;
   video_url: string | null;
+  model_3d_id: string | null;
+  model_3d_muscles: Exercise3DMuscle[] | null;
+  model_3d_mistakes: Exercise3DMistake[] | null;
+  is_archived?: boolean;
   is_custom: boolean;
   created_by: string | null;
   created_at: string;

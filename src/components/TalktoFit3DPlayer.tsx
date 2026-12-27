@@ -47,12 +47,15 @@ export function TalktoFit3DPlayer({
 }: TalktoFit3DPlayerProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const playerRef = useRef<ExercisePlayer | null>(null);
+  const scrubberRef = useRef<HTMLInputElement | null>(null);
+  const frameLabelRef = useRef<HTMLSpanElement | null>(null);
 
   const [sex, setSex] = useState<Sex>(initialSex);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [playing, setPlaying] = useState(true);
   const [slowMode, setSlowMode] = useState(false);
+  const [totalFrames, setTotalFrames] = useState(0);
   const [selectedMuscle, setSelectedMuscle] = useState(0);
   const [activeMistake, setActiveMistake] =
     useState<TalktoFitMistakeItem | null>(null);
@@ -70,6 +73,14 @@ export function TalktoFit3DPlayer({
       data: TALKTOFIT_DATA_URL,
       accent: accentHex,
       background: null,
+      onFrame: (frame) => {
+        if (scrubberRef.current) {
+          scrubberRef.current.value = String(frame);
+        }
+        if (frameLabelRef.current && player.frames > 0) {
+          frameLabelRef.current.textContent = `${frame + 1}/${player.frames}`;
+        }
+      },
       onMuscle: (idx) => {
         setSelectedMuscle((prev) => (prev === idx ? 0 : idx));
       },
@@ -104,6 +115,14 @@ export function TalktoFit3DPlayer({
       .then((ok) => {
         if (cancelled) return;
         if (ok) {
+          setTotalFrames(player.frames);
+          if (scrubberRef.current) {
+            scrubberRef.current.max = String(Math.max(0, player.frames - 1));
+            scrubberRef.current.value = "0";
+          }
+          if (frameLabelRef.current && player.frames > 0) {
+            frameLabelRef.current.textContent = `1/${player.frames}`;
+          }
           player.speed = slowMode ? 0.5 : 1;
           if (playing) player.play();
           else player.pause();
@@ -253,6 +272,40 @@ export function TalktoFit3DPlayer({
           </div>
         )}
       </div>
+
+      {/* Frame-by-frame scrubber (zero React re-renders per frame) */}
+      {totalFrames > 1 && (
+        <div className="flex items-center gap-2.5 rounded-xl border border-[#24272E] bg-[#0B0C0E]/80 px-3 py-1.5">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-[#A2A8B4]">
+            Recorrido
+          </span>
+          <input
+            ref={scrubberRef}
+            type="range"
+            min={0}
+            max={Math.max(0, totalFrames - 1)}
+            defaultValue={0}
+            aria-label="Deslizar cuadro por cuadro el movimiento 3D"
+            onInput={(e) => {
+              const val = Number((e.target as HTMLInputElement).value);
+              const player = playerRef.current;
+              if (!player) return;
+              if (player.playing) {
+                player.pause();
+                setPlaying(false);
+              }
+              player.seek(val);
+            }}
+            className="h-1.5 flex-1 cursor-pointer appearance-none rounded-full bg-[#24272E] accent-[#ff5a4e]"
+          />
+          <span
+            ref={frameLabelRef}
+            className="w-11 text-right font-mono text-[10px] tabular-nums text-[#A2A8B4]"
+          >
+            1/{totalFrames}
+          </span>
+        </div>
+      )}
 
       {/* Muscles Isolator Chips */}
       {muscles.length > 0 && (

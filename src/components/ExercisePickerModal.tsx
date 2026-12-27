@@ -22,6 +22,7 @@ interface ExercisePickerModalProps {
   allowCreate?: boolean;
   trainerId?: string;
   initialMuscle?: MuscleGroup | "all";
+  initialSex?: "male" | "female";
   selectLabel?: string;
   onClose: () => void;
   onSelect?: (exercise: ExerciseCatalogItem) => void;
@@ -34,6 +35,7 @@ export function ExercisePickerModal({
   allowCreate = false,
   trainerId,
   initialMuscle = "all",
+  initialSex = "male",
   selectLabel = "Agregar al circuito",
   onClose,
   onSelect,
@@ -44,6 +46,7 @@ export function ExercisePickerModal({
   const [equipment, setEquipment] = useState<EquipmentType | "all" | "con_banco">(
     "all"
   );
+  const [visibleLimit, setVisibleLimit] = useState(80);
 
   useEffect(() => {
     if (open) {
@@ -52,8 +55,13 @@ export function ExercisePickerModal({
       setEquipment("all");
       setPreviewItem(null);
       setCreating(false);
+      setVisibleLimit(80);
     }
   }, [open, initialMuscle]);
+
+  useEffect(() => {
+    setVisibleLimit(80);
+  }, [query, muscle, equipment]);
   const [previewItem, setPreviewItem] = useState<ExerciseCatalogItem | null>(
     null
   );
@@ -183,7 +191,7 @@ export function ExercisePickerModal({
                 ? "Sube foto inicio/fin o GIF animado a Supabase Storage"
                 : previewItem
                   ? `${MUSCLE_GROUP_LABELS[previewItem.muscle_group]} · ${EQUIPMENT_LABELS[previewItem.equipment]}`
-                  : "Barras, mancuernas, kettlebells, bancos, poleas y máquinas"}
+                  : "Catálogo interactivo 3D · Barras, mancuernas, poleas y máquinas"}
             </p>
           </div>
           <button
@@ -208,6 +216,10 @@ export function ExercisePickerModal({
                 imageStartUrl={previewItem.image_start_url}
                 imageEndUrl={previewItem.image_end_url}
                 gifUrl={previewItem.gif_url}
+                model3dId={previewItem.model_3d_id}
+                model3dMuscles={previewItem.model_3d_muscles}
+                model3dMistakes={previewItem.model_3d_mistakes}
+                initialSex={initialSex}
               />
               {previewItem.instructions && (
                 <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3.5 text-sm text-zinc-300">
@@ -495,7 +507,7 @@ export function ExercisePickerModal({
                     No encontramos ejercicios con ese filtro.
                   </p>
                 ) : (
-                  filtered.map((item) => (
+                  filtered.slice(0, visibleLimit).map((item) => (
                     <div
                       key={item.id}
                       className="flex items-center gap-3 rounded-2xl border border-zinc-800/90 bg-zinc-900/60 p-2.5 hover:border-zinc-700 transition"
@@ -504,13 +516,14 @@ export function ExercisePickerModal({
                         type="button"
                         onClick={() => setPreviewItem(item)}
                         className="shrink-0"
-                        title="Ver Foto / Animación"
+                        title={item.model_3d_id ? "Ver ejercicio en 3D" : "Ver Foto / Animación"}
                       >
                         <ExerciseMediaPreview
                           name={item.name}
                           imageStartUrl={item.image_start_url}
                           imageEndUrl={item.image_end_url}
                           gifUrl={item.gif_url}
+                          model3dId={item.model_3d_id}
                           compact
                         />
                       </button>
@@ -543,7 +556,7 @@ export function ExercisePickerModal({
                         <button
                           type="button"
                           onClick={() => setPreviewItem(item)}
-                          title="Ver Foto / Animación"
+                          title={item.model_3d_id ? "Ver en 3D" : "Ver Foto / Animación"}
                           className="flex h-9 w-9 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-950 text-zinc-300 hover:text-white"
                         >
                           <Eye className="h-4 w-4" />
@@ -560,6 +573,15 @@ export function ExercisePickerModal({
                       </div>
                     </div>
                   ))
+                )}
+                {filtered.length > visibleLimit && (
+                  <button
+                    type="button"
+                    onClick={() => setVisibleLimit((v) => v + 120)}
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-900/80 py-2.5 text-xs font-semibold text-amber-300 hover:bg-zinc-900 transition"
+                  >
+                    Mostrar más ejercicios ({filtered.length - visibleLimit} restantes)
+                  </button>
                 )}
               </div>
             </>

@@ -46,6 +46,7 @@ interface SoloRoutineBuilderProps {
   studentId: string;
   routines: SoloRoutineWithBlocks[];
   catalog: ExerciseCatalogItem[];
+  initialSex?: "male" | "female";
   onUpdated: () => Promise<void>;
   onPreviewExercise: (ex: ExerciseCatalogItem) => void;
 }
@@ -54,6 +55,7 @@ export function SoloRoutineBuilder({
   studentId,
   routines,
   catalog,
+  initialSex = "male",
   onUpdated,
   onPreviewExercise,
 }: SoloRoutineBuilderProps) {
@@ -433,6 +435,7 @@ export function SoloRoutineBuilder({
                                   imageStartUrl={ex.exercise.image_start_url}
                                   imageEndUrl={ex.exercise.image_end_url}
                                   gifUrl={ex.exercise.gif_url}
+                                  model3dId={ex.exercise.model_3d_id}
                                   compact
                                 />
                               </button>
@@ -708,6 +711,7 @@ export function SoloRoutineBuilder({
       <ExercisePickerModal
         open={Boolean(pickerBlockId)}
         catalog={catalog}
+        initialSex={initialSex}
         onClose={() => setPickerBlockId(null)}
         onSelect={(ex) => {
           if (pickerBlockId) handleAddExercise(pickerBlockId, ex);
@@ -718,6 +722,7 @@ export function SoloRoutineBuilder({
         open={Boolean(absPickerRoutineId)}
         catalog={catalog}
         initialMuscle="core"
+        initialSex={initialSex}
         selectLabel="Agregar a abdominales"
         onClose={() => setAbsPickerRoutineId(null)}
         onSelect={(ex) => {

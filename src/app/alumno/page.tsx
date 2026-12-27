@@ -294,6 +294,7 @@ export default function StudentGymPage() {
         supabase
           .from("exercise_catalog")
           .select("*")
+          .eq("is_archived", false)
           .order("name", { ascending: true }),
       ]);
 
@@ -1177,6 +1178,7 @@ export default function StudentGymPage() {
             studentId={profile.id}
             routines={routines}
             catalog={catalog}
+            initialSex={profile.sex === "femenino" ? "female" : "male"}
             onUpdated={loadData}
             onPreviewExercise={(ex) => setPreviewExercise(ex)}
           />
@@ -1610,24 +1612,28 @@ export default function StudentGymPage() {
                             : "border-[#24272E] bg-[#131519]/95"
                         }`}
                       >
-                        {/* Top row: Thumbnail + Title + ▶ GIF button + Right-side Check */}
+                        {/* Top row: Optional custom thumbnail + Title + ▶ 3D / GIF button + Right-side Check */}
                         <div className="flex items-start gap-3">
-                          {activeMedia && (
-                            <button
-                              type="button"
-                              onClick={() => setPreviewExercise(activeMedia)}
-                              title="Ver GIF / animación del movimiento"
-                              className="shrink-0"
-                            >
-                              <ExerciseMediaPreview
-                                name={displayName}
-                                imageStartUrl={activeMedia.image_start_url}
-                                imageEndUrl={activeMedia.image_end_url}
-                                gifUrl={activeMedia.gif_url}
-                                compact
-                              />
-                            </button>
-                          )}
+                          {activeMedia &&
+                            (!activeMedia.model_3d_id ||
+                              activeMedia.image_start_url ||
+                              activeMedia.gif_url) && (
+                              <button
+                                type="button"
+                                onClick={() => setPreviewExercise(activeMedia)}
+                                title="Ver animación del movimiento"
+                                className="shrink-0"
+                              >
+                                <ExerciseMediaPreview
+                                  name={displayName}
+                                  imageStartUrl={activeMedia.image_start_url}
+                                  imageEndUrl={activeMedia.image_end_url}
+                                  gifUrl={activeMedia.gif_url}
+                                  model3dId={activeMedia.model_3d_id}
+                                  compact
+                                />
+                              </button>
+                            )}
 
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -1638,10 +1644,14 @@ export default function StudentGymPage() {
                                 <button
                                   type="button"
                                   onClick={() => setPreviewExercise(activeMedia)}
-                                  className="inline-flex items-center gap-1 rounded-full border border-[#E6C76B]/45 bg-[#E6C76B]/12 px-2 py-0.5 text-[10px] font-bold tracking-wide text-[#E6C76B] hover:bg-[#E6C76B]/22 transition"
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold tracking-wide transition ${
+                                    activeMedia.model_3d_id
+                                      ? "border-[#ff5a4e]/55 bg-[#ff5a4e]/15 text-[#ff867d] hover:bg-[#ff5a4e]/25"
+                                      : "border-[#E6C76B]/45 bg-[#E6C76B]/12 text-[#E6C76B] hover:bg-[#E6C76B]/22"
+                                  }`}
                                 >
                                   <Play className="h-2.5 w-2.5 fill-current" />
-                                  <span>GIF</span>
+                                  <span>{activeMedia.model_3d_id ? "3D" : "GIF"}</span>
                                 </button>
                               )}
                               {swapped && (
@@ -2068,6 +2078,7 @@ export default function StudentGymPage() {
                                         }
                                         imageEndUrl={mediaItem.image_end_url}
                                         gifUrl={mediaItem.gif_url}
+                                        model3dId={mediaItem.model_3d_id}
                                         compact
                                       />
                                     </button>
@@ -2404,6 +2415,7 @@ export default function StudentGymPage() {
                     imageStartUrl={variant.exercise.image_start_url}
                     imageEndUrl={variant.exercise.image_end_url}
                     gifUrl={variant.exercise.gif_url}
+                    model3dId={variant.exercise.model_3d_id}
                     compact
                   />
                   <div className="min-w-0 flex-1">
@@ -2552,7 +2564,7 @@ export default function StudentGymPage() {
           onClick={() => setPreviewExercise(null)}
         >
           <div
-            className="w-full max-w-lg rounded-3xl border border-zinc-800 bg-zinc-950 p-5 space-y-4"
+            className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-zinc-800 bg-zinc-950 p-5 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
@@ -2572,6 +2584,10 @@ export default function StudentGymPage() {
               imageStartUrl={previewExercise.image_start_url}
               imageEndUrl={previewExercise.image_end_url}
               gifUrl={previewExercise.gif_url}
+              model3dId={previewExercise.model_3d_id}
+              model3dMuscles={previewExercise.model_3d_muscles}
+              model3dMistakes={previewExercise.model_3d_mistakes}
+              initialSex={profile.sex === "femenino" ? "female" : "male"}
             />
             {previewExercise.instructions && (
               <p className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 text-xs text-zinc-300 leading-relaxed">

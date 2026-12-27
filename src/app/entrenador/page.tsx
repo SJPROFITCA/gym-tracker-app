@@ -233,6 +233,7 @@ export default function TrainerDashboardPage() {
       supabase
         .from("exercise_catalog")
         .select("*")
+        .eq("is_archived", false)
         .order("muscle_group", { ascending: true })
         .order("name", { ascending: true }),
       supabase
@@ -2370,6 +2371,7 @@ export default function TrainerDashboardPage() {
                                                 ex.exercise.image_end_url
                                               }
                                               gifUrl={ex.exercise.gif_url}
+                                              model3dId={ex.exercise.model_3d_id}
                                               compact
                                             />
                                           </button>
@@ -2738,6 +2740,9 @@ export default function TrainerDashboardPage() {
                                                   catalogItem.image_end_url
                                                 }
                                                 gifUrl={catalogItem.gif_url}
+                                                model3dId={
+                                                  catalogItem.model_3d_id
+                                                }
                                                 compact
                                               />
                                             </button>
@@ -3348,6 +3353,7 @@ export default function TrainerDashboardPage() {
                     imageStartUrl={v.exercise.image_start_url}
                     imageEndUrl={v.exercise.image_end_url}
                     gifUrl={v.exercise.gif_url}
+                    model3dId={v.exercise.model_3d_id}
                     compact
                   />
                   <div className="min-w-0 flex-1">
@@ -3478,6 +3484,7 @@ export default function TrainerDashboardPage() {
         catalog={catalog}
         allowCreate
         trainerId={profile.id}
+        initialSex={selectedStudentObj?.sex === "femenino" ? "female" : "male"}
         onClose={() => setPickerBlockId(null)}
         onCreated={(ex) => setCatalog((prev) => [ex, ...prev])}
         onSelect={(ex) => {
@@ -3492,6 +3499,7 @@ export default function TrainerDashboardPage() {
         allowCreate
         trainerId={profile.id}
         initialMuscle="core"
+        initialSex={selectedStudentObj?.sex === "femenino" ? "female" : "male"}
         selectLabel="Agregar a abdominales"
         onClose={() => setAbsPickerRoutineId(null)}
         onCreated={(ex) => setCatalog((prev) => [ex, ...prev])}
@@ -3506,6 +3514,7 @@ export default function TrainerDashboardPage() {
         catalog={catalog}
         allowCreate
         trainerId={profile.id}
+        initialSex={selectedStudentObj?.sex === "femenino" ? "female" : "male"}
         onClose={() => setBrowseCatalogOpen(false)}
         onCreated={(ex) => setCatalog((prev) => [ex, ...prev])}
       />
@@ -3517,7 +3526,7 @@ export default function TrainerDashboardPage() {
           onClick={() => setPreviewExercise(null)}
         >
           <div
-            className="w-full max-w-lg rounded-3xl border border-zinc-800 bg-zinc-950 p-5 space-y-4"
+            className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-zinc-800 bg-zinc-950 p-5 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
@@ -3537,6 +3546,12 @@ export default function TrainerDashboardPage() {
               imageStartUrl={previewExercise.image_start_url}
               imageEndUrl={previewExercise.image_end_url}
               gifUrl={previewExercise.gif_url}
+              model3dId={previewExercise.model_3d_id}
+              model3dMuscles={previewExercise.model_3d_muscles}
+              model3dMistakes={previewExercise.model_3d_mistakes}
+              initialSex={
+                selectedStudentObj?.sex === "femenino" ? "female" : "male"
+              }
             />
             {previewExercise.instructions && (
               <p className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3 text-xs text-zinc-300 leading-relaxed">

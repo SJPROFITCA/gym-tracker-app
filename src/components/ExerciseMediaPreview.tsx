@@ -1,13 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Film, Gauge, Image as ImageIcon, Pause, Play } from "lucide-react";
+import { Box, Film, Gauge, Image as ImageIcon, Pause, Play } from "lucide-react";
+import {
+  TalktoFit3DPlayer,
+  type TalktoFitMistakeItem,
+  type TalktoFitMuscleItem,
+} from "@/components/TalktoFit3DPlayer";
 
 interface ExerciseMediaPreviewProps {
   name: string;
   imageStartUrl?: string | null;
   imageEndUrl?: string | null;
   gifUrl?: string | null;
+  model3dId?: string | null;
+  model3dMuscles?: TalktoFitMuscleItem[] | null;
+  model3dMistakes?: TalktoFitMistakeItem[] | null;
+  initialSex?: "male" | "female";
   compact?: boolean;
 }
 
@@ -16,8 +25,13 @@ export function ExerciseMediaPreview({
   imageStartUrl,
   imageEndUrl,
   gifUrl,
+  model3dId,
+  model3dMuscles,
+  model3dMistakes,
+  initialSex = "male",
   compact = false,
 }: ExerciseMediaPreviewProps) {
+  const has3D = Boolean(model3dId);
   const hasRealGif = Boolean(gifUrl);
   const hasTwoFrames = Boolean(imageStartUrl && imageEndUrl);
   const canAnimate = hasRealGif || hasTwoFrames;
@@ -32,20 +46,49 @@ export function ExerciseMediaPreview({
   const cycleMs = slowMode ? 1900 : 1100;
 
   useEffect(() => {
-    if (mode !== "animated" || hasRealGif || !hasTwoFrames || !playing) return;
+    if (has3D || mode !== "animated" || hasRealGif || !hasTwoFrames || !playing)
+      return;
     const interval = setInterval(() => {
       setFrameIndex((prev) => (prev === 0 ? 1 : 0));
     }, cycleMs);
     return () => clearInterval(interval);
-  }, [mode, hasRealGif, hasTwoFrames, playing, cycleMs]);
+  }, [has3D, mode, hasRealGif, hasTwoFrames, playing, cycleMs]);
+
+  // Interactive 3D viewer in full modal mode (original anatomical red #ff5a4e)
+  if (!compact && has3D && model3dId) {
+    return (
+      <TalktoFit3DPlayer
+        clipId={model3dId}
+        initialSex={initialSex}
+        muscles={model3dMuscles || []}
+        mistakes={model3dMistakes || []}
+        accentHex="#ff5a4e"
+      />
+    );
+  }
+
+  // Lightweight 3D badge tile in compact list rows (avoids spawning multiple WebGL contexts)
+  if (compact && has3D && !imageStartUrl && !gifUrl) {
+    return (
+      <div
+        className="relative flex h-12 w-12 shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-[#2A2D36] bg-[radial-gradient(circle_at_50%_30%,#23191b_0%,#0B0C0E_82%)] text-[#F4F2ED] transition hover:border-[#ff5a4e]/60"
+        title={`Ver ${name} en 3D`}
+      >
+        <Box className="h-4 w-4 text-[#ff5a4e]" />
+        <span className="mt-0.5 text-[9px] font-extrabold tracking-widest text-[#E6C76B]">
+          3D
+        </span>
+      </div>
+    );
+  }
 
   const fallbackSrc = imageStartUrl || imageEndUrl || gifUrl || null;
 
   if (!fallbackSrc) {
     return (
       <div
-        className={`flex items-center justify-center rounded-xl border border-zinc-800 bg-[#07090F] text-zinc-500 ${
-          compact ? "h-14 w-14 text-[10px]" : "aspect-[16/10] w-full text-xs"
+        className={`flex items-center justify-center rounded-xl border border-zinc-800 bg-[#0B0C0E] text-zinc-500 ${
+          compact ? "h-12 w-12 text-[10px]" : "aspect-[16/10] w-full text-xs"
         }`}
       >
         Sin imagen
