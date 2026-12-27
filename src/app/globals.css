@@ -1,53 +1,55 @@
 @import "tailwindcss";
 
 :root {
-  --background: #07090f;
-  --foreground: #f4f7fc;
+  --background: #0b0c0e;
+  --foreground: #f4f2ed;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-sans-ui);
+  --font-display: var(--font-display-ui);
   --font-mono: var(--font-geist-mono);
 
-  /* 60% Medianoche (#07090F) */
-  --color-zinc-950: #07090f;
-  --color-zinc-900: #0e1320;
-  --color-zinc-800: #1c253b;
-  --color-zinc-700: #2a3654;
-  --color-zinc-600: #425275;
-  --color-zinc-500: #7686a6;
-  --color-zinc-400: #9daac4;
-  --color-zinc-300: #cbd4e6;
-  --color-zinc-200: #e4eaf5;
-  --color-zinc-100: #f4f7fc;
+  /* Quiet Luxury Obsidian & Graphite Surface Hierarchy (HYPRO Final Stitch) */
+  --color-zinc-950: #0b0c0e;
+  --color-zinc-900: #131519;
+  --color-zinc-800: #24272e;
+  --color-zinc-700: #2e323b;
+  --color-zinc-600: #464c5a;
+  --color-zinc-500: #737a8a;
+  --color-zinc-400: #a2a8b4;
+  --color-zinc-300: #d1d4dc;
+  --color-zinc-200: #e4e2dc;
+  --color-zinc-100: #f4f2ed;
 
-  /* 30% Azul Eléctrico (#007BFF) — acciones principales, tabs, progreso */
-  --color-emerald-950: #031b3d;
-  --color-emerald-900: #062f6b;
-  --color-emerald-600: #0066d6;
-  --color-emerald-500: #007bff;
-  --color-emerald-400: #3395ff;
-  --color-emerald-300: #66b0ff;
-  --color-emerald-200: #b3d7ff;
+  /* Champagne Gold Signature Accent (replaces bright blue on primary buttons) */
+  --color-amber-950: #2b2312;
+  --color-amber-500: #e6c76b;
+  --color-amber-400: #e6c76b;
+  --color-amber-300: #f0d98e;
+  --color-amber-200: #f7e8b8;
 
-  --color-sky-950: #041936;
-  --color-sky-500: #007bff;
-  --color-sky-400: #3395ff;
-  --color-sky-300: #66b0ff;
-  --color-sky-200: #b3d7ff;
+  /* Refined Recovery Sage / Emerald (for Readiness, Completed, Paid) */
+  --color-emerald-950: #07261c;
+  --color-emerald-900: #0d3b2c;
+  --color-emerald-600: #16a374;
+  --color-emerald-500: #22c58b;
+  --color-emerald-400: #34d399;
+  --color-emerald-300: #6ee7b7;
+  --color-emerald-200: #a7f3d0;
 
-  /* 10% Amarillo Oro (#FFD100) — acento de marca, PRs, vueltas, highlights */
-  --color-amber-950: #2b2300;
-  --color-amber-500: #ffd100;
-  --color-amber-400: #ffd100;
-  --color-amber-300: #ffe047;
-  --color-amber-200: #fff099;
+  /* Subtle Ice-Slate Accent for Cardio / Secondary Badges */
+  --color-sky-950: #0b1c2d;
+  --color-sky-500: #38bdf8;
+  --color-sky-400: #56ccf2;
+  --color-sky-300: #7dd3fc;
+  --color-sky-200: #bae6fd;
 }
 
 html {
-  background-color: #07090f;
+  background-color: #0b0c0e;
   overscroll-behavior-y: none;
 }
 
@@ -55,14 +57,17 @@ body {
   min-height: 100dvh;
   background-color: var(--background);
   background-image:
-    radial-gradient(65% 42% at 10% 4%, rgba(0, 123, 255, 0.2) 0%, rgba(0, 123, 255, 0) 65%),
-    radial-gradient(48% 36% at 90% 8%, rgba(255, 209, 0, 0.1) 0%, rgba(255, 209, 0, 0) 62%),
-    radial-gradient(55% 45% at 50% 96%, rgba(56, 189, 248, 0.1) 0%, rgba(7, 9, 15, 0) 72%),
-    linear-gradient(180deg, #090e1a 0%, #07090f 55%, #05070c 100%);
+    radial-gradient(70% 38% at 50% 0%, rgba(230, 199, 107, 0.085) 0%, rgba(11, 12, 14, 0) 68%),
+    radial-gradient(48% 36% at 12% 14%, rgba(255, 255, 255, 0.03) 0%, rgba(11, 12, 14, 0) 60%),
+    linear-gradient(180deg, #0e1014 0%, #0b0c0e 52%, #08090b 100%);
   background-repeat: no-repeat;
   color: var(--foreground);
-  font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+  font-family: var(--font-sans-ui), system-ui, -apple-system, sans-serif;
   -webkit-tap-highlight-color: transparent;
+}
+
+.font-display {
+  font-family: var(--font-display-ui), var(--font-sans-ui), system-ui, sans-serif;
 }
 
 /* iOS / Android PWA safe-area utilities (Dynamic Island, Notch & Home Indicator) */
@@ -82,24 +87,26 @@ body {
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1.5rem);
 }
 
-/* HYPRO ULTRA Smoky Glass Card */
-.hypro-glass {
+/* HYPRO ULTRA Quiet Luxury Smoky Glass Card */
+.hypro-glass,
+.luxury-card {
   background: linear-gradient(
-    155deg,
-    rgba(18, 25, 42, 0.68) 0%,
-    rgba(10, 14, 24, 0.78) 100%
+    160deg,
+    rgba(22, 24, 30, 0.86) 0%,
+    rgba(19, 21, 25, 0.92) 100%
   );
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  border: 1px solid #24272e;
   box-shadow:
-    0 12px 34px rgba(0, 0, 0, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  transition: border-color 0.25s ease, box-shadow 0.25s ease;
+    0 12px 32px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: border-color 0.22s ease, box-shadow 0.22s ease;
 }
 
-.hypro-glass:hover {
-  border-color: rgba(0, 123, 255, 0.3);
+.hypro-glass:hover,
+.luxury-card:hover {
+  border-color: rgba(230, 199, 107, 0.28);
 }
 
 @keyframes hyproRiseIn {

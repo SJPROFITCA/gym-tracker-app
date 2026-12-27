@@ -276,9 +276,9 @@ export function WeeklyProgressCircles({
       : `${primaryExtra.short3} +${summary.extraMuscles.length - 1}`
     : "Extra";
 
-  const gymColor = gymMet ? "#FFD100" : "#007BFF";
-  const cardioColor = cardioMet ? "#22C55E" : "#38BDF8";
-  const absColor = absMet ? "#FFD100" : "#A78BFA";
+  const gymColor = gymMet ? "#34D399" : "#E6C76B";
+  const cardioColor = cardioMet ? "#34D399" : "#38BDF8";
+  const absColor = absMet ? "#34D399" : "#A78BFA";
 
   return (
     <section className="hypro-glass rounded-3xl p-3.5 sm:p-4 space-y-3">
@@ -918,14 +918,14 @@ export function WeeklyProgressCircles({
                 {summary.days.map((d) => (
                   <span
                     key={d.dateKey}
-                    className={`rounded-md py-1 text-center text-[10px] font-bold transition ${
+                    className={`rounded-full py-1 text-center text-[10px] font-bold transition ${
                       d.gymDone
                         ? gymMet
-                          ? "bg-amber-400 text-zinc-950"
-                          : "bg-emerald-500 text-white"
+                          ? "bg-emerald-400 text-[#0B0C0E]"
+                          : "bg-[#E6C76B] text-[#0B0C0E]"
                         : d.isToday
-                          ? "border border-amber-400/50 bg-zinc-900 text-amber-300"
-                          : "bg-zinc-900 text-zinc-500"
+                          ? "border border-[#E6C76B]/60 bg-[#131519] text-[#E6C76B]"
+                          : "bg-[#1C1F26] text-[#737A8A]"
                     }`}
                   >
                     {d.letter}

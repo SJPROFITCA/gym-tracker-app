@@ -1,11 +1,18 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Barlow_Condensed, Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const plusJakarta = Plus_Jakarta_Sans({
+  variable: "--font-sans-ui",
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700", "800"],
+});
+
+const barlowCondensed = Barlow_Condensed({
+  variable: "--font-display-ui",
+  subsets: ["latin"],
+  weight: ["600", "700", "800"],
 });
 
 const geistMono = Geist_Mono({
@@ -14,7 +21,7 @@ const geistMono = Geist_Mono({
 });
 
 export const viewport: Viewport = {
-  themeColor: "#07090f",
+  themeColor: "#0b0c0e",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
@@ -50,9 +57,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="es"
-      className={`${geistSans.variable} ${geistMono.variable} antialiased dark`}
+      className={`${plusJakarta.variable} ${barlowCondensed.variable} ${geistMono.variable} antialiased dark`}
     >
-      <body className="min-h-[100dvh] flex flex-col text-zinc-100 selection:bg-emerald-500/30 selection:text-emerald-200">
+      <body className="min-h-[100dvh] flex flex-col text-[#F4F2ED] selection:bg-[#E6C76B]/30 selection:text-[#F4F2ED]">
         <ServiceWorkerRegister />
         {children}
       </body>

@@ -20,6 +20,7 @@ import {
   Loader2,
   MessageSquare,
   Minus,
+  Play,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -59,6 +60,13 @@ import {
   kgToDisplay,
 } from "@/lib/units";
 import { getPaymentStatus } from "@/lib/paymentStatus";
+import {
+  computeACWR,
+  computeMuscleRecovery,
+  computeReadinessScore,
+} from "@/lib/analyticsPro";
+import { computeWeeklySummary } from "@/lib/weeklySummary";
+import { computeAnnualHeatmap } from "@/lib/progressProStats";
 import { AppShell } from "@/components/AppShell";
 import { ExerciseMediaPreview } from "@/components/ExerciseMediaPreview";
 import { PlateCalculatorModal } from "@/components/PlateCalculatorModal";
@@ -188,6 +196,11 @@ export default function StudentGymPage() {
   // Exercise photo/GIF modal
   const [previewExercise, setPreviewExercise] =
     useState<ExerciseCatalogItem | null>(null);
+  const [crownNow, setCrownNow] = useState<Date | null>(null);
+
+  useEffect(() => {
+    setCrownNow(new Date());
+  }, []);
 
   // Optional end-of-day finishers (Abs + Cardio) state
   const [completedAbsMap, setCompletedAbsMap] = useState<
@@ -975,6 +988,26 @@ export default function StudentGymPage() {
       ? activeRoutine.routine_blocks[activeBlockIdx + 1]
       : null;
 
+  const crownMetrics = useMemo(() => {
+    if (!crownNow) return null;
+    const muscleMap = new Map<string, MuscleGroup>();
+    for (const ex of catalog) {
+      muscleMap.set(ex.id, ex.muscle_group);
+      muscleMap.set(ex.name.toLowerCase(), ex.muscle_group);
+    }
+    const nowMs = crownNow.getTime();
+    const recovery = computeMuscleRecovery(logs, muscleMap, nowMs);
+    const acwr = computeACWR(logs, nowMs);
+    const readiness = computeReadinessScore(recovery, healthMetrics, acwr);
+    const weekly = computeWeeklySummary(logs, catalog, crownNow);
+    const heat = computeAnnualHeatmap(logs, catalog, crownNow);
+    return {
+      readinessPct: readiness.score,
+      weekGymDone: weekly.gymDaysCount,
+      streakDays: heat.currentStreakDays,
+    };
+  }, [crownNow, logs, healthMetrics, catalog]);
+
   const isSoloStudent =
     profile.role === "alumno" && profile.training_mode === "solo";
   const needsOnboarding =
@@ -1015,17 +1048,55 @@ export default function StudentGymPage() {
           </div>
         )}
 
-        {/* Main Navigation Tabs */}
+        {/* Top 6 Crown Trio: Recuperación · Semana · Constancia */}
+        {!loadingData && crownMetrics && (
+          <section className="grid grid-cols-3 gap-2 text-center">
+            <div className="luxury-card rounded-2xl py-2.5 px-2">
+              <div className="text-[9px] font-semibold uppercase tracking-wider text-[#A2A8B4]">
+                Recuperación
+              </div>
+              <div
+                className={`mt-0.5 text-lg font-bold leading-none tabular-nums ${
+                  crownMetrics.readinessPct >= 75
+                    ? "text-emerald-300"
+                    : crownMetrics.readinessPct >= 55
+                      ? "text-[#E6C76B]"
+                      : "text-rose-300"
+                }`}
+              >
+                {crownMetrics.readinessPct}%
+              </div>
+            </div>
+            <div className="luxury-card rounded-2xl py-2.5 px-2">
+              <div className="text-[9px] font-semibold uppercase tracking-wider text-[#A2A8B4]">
+                Semana
+              </div>
+              <div className="mt-0.5 text-lg font-bold leading-none tabular-nums text-[#F4F2ED]">
+                {crownMetrics.weekGymDone}/{profile.weekly_goal_gym || 5}
+              </div>
+            </div>
+            <div className="luxury-card rounded-2xl py-2.5 px-2">
+              <div className="text-[9px] font-semibold uppercase tracking-wider text-[#A2A8B4]">
+                Constancia
+              </div>
+              <div className="mt-0.5 text-lg font-bold leading-none tabular-nums text-[#E6C76B]">
+                {crownMetrics.streakDays}d
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Main Navigation Tabs (Quiet Luxury Pill — Champagne Gold active, zero bright blue) */}
         <div
-          className={`grid ${isSoloStudent ? "grid-cols-4" : "grid-cols-3"} rounded-2xl border border-zinc-800 bg-zinc-900 p-1 text-xs`}
+          className={`grid ${isSoloStudent ? "grid-cols-4" : "grid-cols-3"} rounded-full border border-[#24272E] bg-[#131519] p-1 text-xs`}
         >
           <button
             type="button"
             onClick={() => setActiveTab("gym")}
-            className={`inline-flex items-center justify-center gap-1 rounded-xl py-2.5 font-semibold transition ${
+            className={`inline-flex items-center justify-center gap-1 rounded-full py-2 font-bold transition ${
               activeTab === "gym"
-                ? "bg-emerald-500 text-white"
-                : "text-zinc-400 hover:text-white"
+                ? "bg-[#E6C76B] text-[#0B0C0E]"
+                : "text-[#A2A8B4] hover:text-[#F4F2ED]"
             }`}
           >
             <Dumbbell className="h-3.5 w-3.5 shrink-0" />
@@ -1035,10 +1106,10 @@ export default function StudentGymPage() {
             <button
               type="button"
               onClick={() => setActiveTab("builder")}
-              className={`inline-flex items-center justify-center gap-1 rounded-xl py-2.5 font-semibold transition ${
+              className={`inline-flex items-center justify-center gap-1 rounded-full py-2 font-bold transition ${
                 activeTab === "builder"
-                  ? "bg-amber-400 text-zinc-950"
-                  : "text-zinc-400 hover:text-white"
+                  ? "bg-[#E6C76B] text-[#0B0C0E]"
+                  : "text-[#A2A8B4] hover:text-[#F4F2ED]"
               }`}
             >
               <Plus className="h-3.5 w-3.5 shrink-0" />
@@ -1048,10 +1119,10 @@ export default function StudentGymPage() {
           <button
             type="button"
             onClick={() => setActiveTab("progress")}
-            className={`inline-flex items-center justify-center gap-1 rounded-xl py-2.5 font-semibold transition ${
+            className={`inline-flex items-center justify-center gap-1 rounded-full py-2 font-bold transition ${
               activeTab === "progress"
-                ? "bg-emerald-500 text-white"
-                : "text-zinc-400 hover:text-white"
+                ? "bg-[#E6C76B] text-[#0B0C0E]"
+                : "text-[#A2A8B4] hover:text-[#F4F2ED]"
             }`}
           >
             <BarChart3 className="h-3.5 w-3.5 shrink-0" />
@@ -1060,10 +1131,10 @@ export default function StudentGymPage() {
           <button
             type="button"
             onClick={() => setActiveTab("health")}
-            className={`inline-flex items-center justify-center gap-1 rounded-xl py-2.5 font-semibold transition ${
+            className={`inline-flex items-center justify-center gap-1 rounded-full py-2 font-bold transition ${
               activeTab === "health"
-                ? "bg-sky-500 text-white"
-                : "text-zinc-400 hover:text-white"
+                ? "bg-[#E6C76B] text-[#0B0C0E]"
+                : "text-[#A2A8B4] hover:text-[#F4F2ED]"
             }`}
           >
             <Activity className="h-3.5 w-3.5 shrink-0" />
@@ -1223,14 +1294,21 @@ export default function StudentGymPage() {
                       setSessionStartedAt(Date.now());
                       setShowSummary(false);
                     }}
-                    className={`shrink-0 rounded-2xl border px-4 py-2.5 text-left transition ${
+                    className={`shrink-0 rounded-2xl border px-3.5 py-2.5 text-left transition ${
                       isSelected
-                        ? "border-emerald-500 bg-emerald-500/15"
-                        : "border-zinc-800 bg-zinc-900/70 hover:border-zinc-700"
+                        ? "border-[#E6C76B]/75 bg-[#131519] shadow-[0_6px_18px_rgba(0,0,0,0.45)]"
+                        : "border-[#24272E] bg-[#131519]/65 opacity-75 hover:opacity-100"
                     }`}
                   >
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-white">
+                    <p
+                      className={`text-[9px] font-bold uppercase tracking-widest ${
+                        isSelected ? "text-[#E6C76B]" : "text-[#A2A8B4]"
+                      }`}
+                    >
+                      {isSelected ? "Sesión activa" : `Día ${r.day_number || 1}`}
+                    </p>
+                    <div className="flex items-center gap-2 mt-0.5">
+                      <span className="text-xs font-bold text-[#F4F2ED]">
                         Día {r.day_number || 1}: {r.title}
                       </span>
                     </div>
@@ -1288,21 +1366,21 @@ export default function StudentGymPage() {
 
             {/* Active Block + Round Progress Checklist + Peek-Ahead Control */}
             {activeRoutine && activeBlock && (
-              <section className="rounded-3xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-3.5">
+              <section className="luxury-card rounded-3xl p-4 space-y-3.5">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2">
-                      <p className="text-xs font-bold uppercase tracking-wider text-amber-400">
+                      <p className="text-[11px] font-bold uppercase tracking-widest text-[#E6C76B]">
                         {activeBlock.name} · Vuelta {currentRound} de{" "}
                         {activeBlock.rounds}
                       </p>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-zinc-950 px-2 py-0.5 text-[10px] font-mono text-zinc-400 border border-zinc-800">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#0B0C0E] px-2.5 py-0.5 text-[10px] font-mono text-[#A2A8B4] border border-[#24272E]">
                         <Clock className="h-3 w-3" />
                         {Math.floor(elapsedSeconds / 60)}:
                         {String(elapsedSeconds % 60).padStart(2, "0")}
                       </span>
                     </div>
-                    <h2 className="mt-0.5 text-lg font-bold text-white">
+                    <h2 className="font-display mt-0.5 text-2xl font-bold uppercase tracking-wide text-[#F4F2ED] leading-none">
                       {activeRoutine.title}
                     </h2>
                   </div>
@@ -1528,17 +1606,17 @@ export default function StudentGymPage() {
                         key={ex.id}
                         className={`rounded-3xl border p-4 transition ${
                           isDone
-                            ? "border-emerald-500/50 bg-emerald-950/25"
-                            : "border-zinc-800 bg-zinc-900/80"
+                            ? "border-emerald-500/40 bg-emerald-950/25"
+                            : "border-[#24272E] bg-[#131519]/95"
                         }`}
                       >
-                        {/* Top row: Thumbnail + Title + Check */}
-                        <div className="flex items-center gap-3">
+                        {/* Top row: Thumbnail + Title + ▶ GIF button + Right-side Check */}
+                        <div className="flex items-start gap-3">
                           {activeMedia && (
                             <button
                               type="button"
                               onClick={() => setPreviewExercise(activeMedia)}
-                              title="Ver foto / animación del movimiento"
+                              title="Ver GIF / animación del movimiento"
                               className="shrink-0"
                             >
                               <ExerciseMediaPreview
@@ -1553,16 +1631,26 @@ export default function StudentGymPage() {
 
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <h3 className="text-base font-bold text-white leading-snug">
+                              <h3 className="text-sm sm:text-base font-bold text-[#F4F2ED] leading-snug">
                                 {displayName}
                               </h3>
+                              {activeMedia && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewExercise(activeMedia)}
+                                  className="inline-flex items-center gap-1 rounded-full border border-[#E6C76B]/45 bg-[#E6C76B]/12 px-2 py-0.5 text-[10px] font-bold tracking-wide text-[#E6C76B] hover:bg-[#E6C76B]/22 transition"
+                                >
+                                  <Play className="h-2.5 w-2.5 fill-current" />
+                                  <span>GIF</span>
+                                </button>
+                              )}
                               {swapped && (
-                                <span className="rounded-md bg-sky-500/15 border border-sky-500/40 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                                <span className="rounded-full bg-sky-500/15 border border-sky-500/40 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
                                   Sustituido
                                 </span>
                               )}
                               {isPR && (
-                                <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/20 border border-amber-400/50 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                                <span className="inline-flex items-center gap-1 rounded-full bg-[#E6C76B]/20 border border-[#E6C76B]/50 px-2 py-0.5 text-[10px] font-bold text-[#E6C76B]">
                                   <Trophy className="h-3 w-3" />
                                   ¡Nuevo PR!
                                 </span>
@@ -1644,16 +1732,16 @@ export default function StudentGymPage() {
                                   ? "Toca para deshacer si marcaste por error"
                                   : "Marcar serie completada"
                               }
-                              className={`flex h-14 w-14 items-center justify-center rounded-2xl border-2 font-bold transition active:scale-95 ${
+                              className={`flex h-12 w-12 items-center justify-center rounded-full font-bold transition active:scale-95 ${
                                 isDone
-                                  ? "border-emerald-400 bg-emerald-500 text-white hover:bg-emerald-600"
-                                  : "border-emerald-500/60 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500 hover:text-white"
+                                  ? "bg-emerald-400 text-[#0B0C0E] hover:bg-emerald-300 shadow-[0_4px_14px_rgba(52,211,153,0.3)]"
+                                  : "bg-[#E6C76B] text-[#0B0C0E] hover:bg-[#F0D98E] shadow-[0_4px_14px_rgba(230,199,107,0.28)]"
                               }`}
                             >
                               {isSaving ? (
-                                <Loader2 className="h-6 w-6 animate-spin" />
+                                <Loader2 className="h-5 w-5 animate-spin" />
                               ) : (
-                                <Check className="h-7 w-7 stroke-[2.75]" />
+                                <Check className="h-6 w-6 stroke-[2.75]" />
                               )}
                             </button>
                             {isDone && (

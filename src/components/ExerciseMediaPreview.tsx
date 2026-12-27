@@ -78,8 +78,8 @@ export function ExerciseMediaPreview({
 
   return (
     <div className="space-y-2.5">
-      {/* Dark Luxury Cinematic Frame */}
-      <div className="group relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-[#1C253B] bg-[#07090F] shadow-[0_14px_34px_rgba(0,0,0,0.55)]">
+      {/* Dark Luxury Cinematic Frame (HYPRO Final Quiet Luxury) */}
+      <div className="group relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-[#24272E] bg-[#0B0C0E] shadow-[0_14px_34px_rgba(0,0,0,0.55)]">
         {showingGif ? (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img
@@ -128,14 +128,14 @@ export function ExerciseMediaPreview({
         />
 
         {/* Badge superior izquierdo de fase */}
-        <div className="absolute left-3 top-3 inline-flex items-center gap-2 rounded-full border border-[#1C253B]/90 bg-[#07090F]/80 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-zinc-100 backdrop-blur-md">
+        <div className="absolute left-3 top-3 inline-flex items-center gap-2 rounded-full border border-[#2E323B] bg-[#0B0C0E]/85 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-[#F4F2ED] backdrop-blur-md">
           <span
             className={`h-1.5 w-1.5 rounded-full transition-colors duration-300 ${
               showingGif
-                ? "bg-[#FFD100] shadow-[0_0_8px_#FFD100]"
+                ? "bg-[#E6C76B] shadow-[0_0_8px_#E6C76B]"
                 : isPhaseTwo
-                  ? "bg-[#FFD100] shadow-[0_0_8px_#FFD100]"
-                  : "bg-[#007BFF] shadow-[0_0_8px_#007BFF]"
+                  ? "bg-[#E6C76B] shadow-[0_0_8px_#E6C76B]"
+                  : "bg-emerald-400 shadow-[0_0_8px_#34D399]"
             }`}
           />
           <span>
@@ -157,12 +157,12 @@ export function ExerciseMediaPreview({
             type="button"
             onClick={() => setPlaying((p) => !p)}
             aria-label={playing ? "Pausar animación" : "Reproducir animación"}
-            className="absolute bottom-3.5 right-3 flex h-8 w-8 items-center justify-center rounded-full border border-[#1C253B] bg-[#07090F]/85 text-zinc-100 backdrop-blur-md transition hover:border-[#007BFF]/70 hover:bg-[#0E1320]"
+            className="absolute bottom-3.5 right-3 flex h-8 w-8 items-center justify-center rounded-full border border-[#2E323B] bg-[#0B0C0E]/85 text-[#F4F2ED] backdrop-blur-md transition hover:border-[#E6C76B]/70 hover:bg-[#131519]"
           >
             {playing ? (
-              <Pause className="h-3.5 w-3.5 text-[#FFD100]" />
+              <Pause className="h-3.5 w-3.5 text-[#E6C76B]" />
             ) : (
-              <Play className="h-3.5 w-3.5 text-[#007BFF]" />
+              <Play className="h-3.5 w-3.5 text-[#E6C76B]" />
             )}
           </button>
         )}
@@ -173,27 +173,27 @@ export function ExerciseMediaPreview({
             <span
               className={`h-1.5 rounded-full transition-all duration-300 ${
                 frameIndex === 0
-                  ? "w-5 bg-[#007BFF] shadow-[0_0_8px_rgba(0,123,255,0.85)]"
+                  ? "w-5 bg-[#F4F2ED] shadow-[0_0_8px_rgba(244,242,237,0.65)]"
                   : "w-1.5 bg-zinc-600/80"
               }`}
             />
             <span
               className={`h-1.5 rounded-full transition-all duration-300 ${
                 frameIndex === 1
-                  ? "w-5 bg-[#FFD100] shadow-[0_0_8px_rgba(255,209,0,0.85)]"
+                  ? "w-5 bg-[#E6C76B] shadow-[0_0_8px_rgba(230,199,107,0.85)]"
                   : "w-1.5 bg-zinc-600/80"
               }`}
             />
           </div>
         )}
 
-        {/* Barra de ritmo visual en Azul Eléctrico (#007BFF) + Oro (#FFD100) */}
+        {/* Barra de ritmo visual en Champagne Gold Quiet Luxury */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-[#0E1320]/95"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-[#131519]/95"
         >
           <div
-            className="h-full bg-gradient-to-r from-[#007BFF] via-[#3395FF] to-[#FFD100] shadow-[0_0_12px_rgba(0,123,255,0.8)] transition-all duration-700 ease-in-out"
+            className="h-full bg-gradient-to-r from-[#A2A8B4] via-[#E6C76B] to-[#F7E8B8] shadow-[0_0_12px_rgba(230,199,107,0.6)] transition-all duration-700 ease-in-out"
             style={{ width: `${phasePercent}%` }}
           />
         </div>

@@ -88,10 +88,10 @@ export function AppShell({
 
   return (
     <div className="min-h-[100dvh] flex flex-col bg-transparent text-zinc-100 pb-safe">
-      <header className="sticky top-0 z-30 pt-safe border-b border-white/10 bg-[#07090f]/82 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3.5 sm:px-4 py-3">
+      <header className="sticky top-0 z-30 pt-safe border-b border-[#24272E] bg-[#0B0C0E]/92 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3.5 sm:px-4 py-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="h-9 w-9 shrink-0 overflow-hidden rounded-xl border border-zinc-800 bg-[#07090F]">
+            <div className="h-9 w-9 shrink-0 overflow-hidden rounded-lg border border-[#3A352E] bg-[#131519]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/logo-hypro-mark.png"
@@ -101,24 +101,24 @@ export function AppShell({
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="whitespace-nowrap font-black tracking-tight text-white text-sm sm:text-base">
-                  HYPRO <span className="text-amber-400">ULTRA</span>
+                <span className="font-display whitespace-nowrap font-extrabold tracking-wider uppercase text-[#F4F2ED] text-lg sm:text-xl leading-none">
+                  HYPRO <span className="text-[#E6C76B]">ULTRA</span>
                 </span>
                 <span
                   className={`hidden sm:inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide border ${
                     isAdmin
-                      ? "border-amber-400/50 bg-amber-400/15 text-amber-300"
+                      ? "border-[#E6C76B]/50 bg-[#E6C76B]/12 text-[#E6C76B]"
                       : isTrainer
-                        ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                        : "border-sky-500/40 bg-sky-500/15 text-sky-300"
+                        ? "border-[#E6C76B]/40 bg-[#E6C76B]/10 text-[#E6C76B]"
+                        : "border-[#2E323B] bg-[#131519] text-[#A2A8B4]"
                   }`}
                 >
                   {isAdmin ? "Admin" : isTrainer ? "Entrenador" : "Alumno"}
                 </span>
               </div>
-              <p className="truncate text-[11px] sm:text-xs text-zinc-400">
+              <p className="truncate text-[11px] sm:text-xs text-[#A2A8B4] mt-0.5">
                 {profile.full_name || profile.email}
-                <span className="sm:hidden text-zinc-500">
+                <span className="sm:hidden text-[#E6C76B]/85">
                   {" "}
                   · {isAdmin ? "Admin" : isTrainer ? "Coach" : "Alumno"}
                 </span>
@@ -130,10 +130,10 @@ export function AppShell({
             {isAdmin && (
               <Link
                 href="/admin"
-                className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
                   pathname.startsWith("/admin")
-                    ? "border-amber-400/50 bg-amber-400/15 text-amber-300"
-                    : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:text-white"
+                    ? "border-[#E6C76B]/60 bg-[#E6C76B]/15 text-[#E6C76B]"
+                    : "border-[#2E323B] bg-[#131519] text-[#A2A8B4] hover:text-[#F4F2ED]"
                 }`}
               >
                 <Shield className="h-3.5 w-3.5" />
@@ -142,13 +142,13 @@ export function AppShell({
             )}
 
             {isTrainer && (
-              <div className="inline-flex rounded-xl border border-zinc-800 bg-zinc-900 p-0.5 text-xs">
+              <div className="inline-flex rounded-full border border-[#24272E] bg-[#131519] p-0.5 text-xs">
                 <Link
                   href="/entrenador"
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium transition ${
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 font-semibold transition ${
                     pathname.startsWith("/entrenador")
-                      ? "bg-emerald-500/20 text-emerald-300"
-                      : "text-zinc-400 hover:text-zinc-200"
+                      ? "bg-[#E6C76B] text-[#0B0C0E]"
+                      : "text-[#A2A8B4] hover:text-[#F4F2ED]"
                   }`}
                 >
                   <Users className="h-3.5 w-3.5" />
@@ -156,10 +156,10 @@ export function AppShell({
                 </Link>
                 <Link
                   href="/alumno"
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-medium transition ${
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 font-semibold transition ${
                     pathname.startsWith("/alumno")
-                      ? "bg-sky-500/20 text-sky-300"
-                      : "text-zinc-400 hover:text-zinc-200"
+                      ? "bg-[#E6C76B] text-[#0B0C0E]"
+                      : "text-[#A2A8B4] hover:text-[#F4F2ED]"
                   }`}
                 >
                   <UserCheck className="h-3.5 w-3.5" />
@@ -175,11 +175,13 @@ export function AppShell({
                 setSettingsOpen(true);
               }}
               title="Configuración (Unidades, Perfil y Clave)"
-              className="inline-flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 transition"
+              className="inline-flex items-center gap-1 rounded-full border border-[#2E323B] bg-[#131519] px-2.5 py-1.5 text-xs font-semibold text-[#F4F2ED] hover:border-[#E6C76B]/50 transition"
             >
-              <Settings className="h-3.5 w-3.5 text-amber-400" />
+              <Settings className="h-3.5 w-3.5 text-[#E6C76B]" />
               {onChangeUnit && (
-                <span className="uppercase">{profile.weight_unit}</span>
+                <span className="uppercase text-[#E6C76B]">
+                  {profile.weight_unit}
+                </span>
               )}
             </button>
 
@@ -187,7 +189,7 @@ export function AppShell({
               type="button"
               onClick={onSignOut}
               title="Cerrar sesión"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 sm:px-3 py-2 text-xs font-medium text-zinc-300 hover:bg-zinc-800 hover:text-white transition"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#2E323B] bg-[#131519] px-2.5 sm:px-3 py-1.5 text-xs font-medium text-[#A2A8B4] hover:border-[#3A352E] hover:text-[#F4F2ED] transition"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Salir</span>

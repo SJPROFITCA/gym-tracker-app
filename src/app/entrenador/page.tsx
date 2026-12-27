@@ -1267,11 +1267,11 @@ export default function TrainerDashboardPage() {
         )}
 
         {/* Top bar: Student Selector + Invite + Catalog */}
-        <section className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 space-y-4">
+        <section className="luxury-card rounded-3xl p-4 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <Users className="h-5 w-5 text-emerald-400" />
-              <h1 className="text-base font-bold text-white">
+              <Users className="h-5 w-5 text-[#E6C76B]" />
+              <h1 className="font-display text-xl font-bold uppercase tracking-wide text-[#F4F2ED]">
                 Panel de Entrenador
               </h1>
             </div>
@@ -1280,7 +1280,7 @@ export default function TrainerDashboardPage() {
               <button
                 type="button"
                 onClick={() => setShowNewStudent((v) => !v)}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-bold text-zinc-950 hover:bg-amber-300 transition"
+                className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#E6C76B] px-3.5 py-2 text-xs font-bold text-[#0B0C0E] hover:bg-[#F0D98E] transition"
               >
                 <UserPlus className="h-3.5 w-3.5" />
                 <span>+ Nuevo alumno</span>
@@ -1289,7 +1289,7 @@ export default function TrainerDashboardPage() {
               <button
                 type="button"
                 onClick={handleInviteWhatsApp}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 transition"
+                className="inline-flex items-center justify-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/12 px-3.5 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 transition"
               >
                 <MessageCircle className="h-3.5 w-3.5" />
                 <span>Invitar por WhatsApp</span>
@@ -1299,7 +1299,7 @@ export default function TrainerDashboardPage() {
                 type="button"
                 onClick={handleCopyInviteLink}
                 title="Copiar enlace de invitación"
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs font-semibold text-sky-300 hover:bg-sky-500/20 transition"
+                className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[#2E323B] bg-[#0B0C0E] px-3 py-2 text-xs font-semibold text-[#D1D4DC] hover:border-[#E6C76B]/50 hover:text-[#F4F2ED] transition"
               >
                 {copiedInvite ? (
                   <Check className="h-3.5 w-3.5 text-emerald-400" />
@@ -1401,17 +1401,17 @@ export default function TrainerDashboardPage() {
                       setExpandedRoutineId(null);
                       if (activeTab === "templates") setActiveTab("routines");
                     }}
-                    className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition ${
+                    className={`flex items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left transition ${
                       isSelected
-                        ? "border-emerald-500 bg-emerald-500/15 text-white shadow-[0_0_16px_rgba(0,123,255,0.2)]"
-                        : "border-zinc-800 bg-zinc-950/75 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-900/70"
+                        ? "border-[#E6C76B]/80 bg-[#E6C76B]/10 text-[#F4F2ED] shadow-[0_6px_18px_rgba(0,0,0,0.4)]"
+                        : "border-[#24272E] bg-[#0B0C0E]/85 text-[#D1D4DC] hover:border-[#3A352E]"
                     }`}
                   >
                     <div
-                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-black ${
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-black ${
                         isSelected
-                          ? "bg-emerald-500 text-white"
-                          : "border border-zinc-800 bg-zinc-900 text-amber-300"
+                          ? "bg-[#E6C76B] text-[#0B0C0E]"
+                          : "border border-[#24272E] bg-[#131519] text-[#E6C76B]"
                       }`}
                     >
                       {initial}
@@ -1558,7 +1558,7 @@ export default function TrainerDashboardPage() {
                       }
                       className={`rounded-lg px-3 py-1.5 font-semibold transition ${
                         selectedStudentObj.history_access !== "last_10_days"
-                          ? "bg-emerald-500 text-white"
+                          ? "bg-[#E6C76B] text-[#0B0C0E]"
                           : "text-zinc-400 hover:text-white"
                       }`}
                     >
@@ -1691,17 +1691,17 @@ export default function TrainerDashboardPage() {
 
         {/* Main Tabs: Rutinas del alumno | Plantillas Base (Hombres/Mujeres) | Análisis */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="grid grid-cols-3 sm:inline-flex rounded-xl border border-zinc-800 bg-zinc-900 p-1 text-xs w-full sm:w-auto">
+          <div className="grid grid-cols-3 sm:inline-flex rounded-full border border-[#24272E] bg-[#131519] p-1 text-xs w-full sm:w-auto">
             <button
               type="button"
               onClick={() => {
                 setActiveTab("routines");
                 setShowNewRoutine(false);
               }}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-2 font-semibold transition ${
+              className={`inline-flex items-center justify-center gap-1.5 rounded-full px-2.5 sm:px-3.5 py-2 font-bold transition ${
                 activeTab === "routines"
-                  ? "bg-emerald-500 text-white"
-                  : "text-zinc-400 hover:text-white"
+                  ? "bg-[#E6C76B] text-[#0B0C0E]"
+                  : "text-[#A2A8B4] hover:text-[#F4F2ED]"
               }`}
             >
               <Dumbbell className="h-3.5 w-3.5 shrink-0" />
@@ -1714,10 +1714,10 @@ export default function TrainerDashboardPage() {
                 setActiveTab("templates");
                 setShowNewRoutine(false);
               }}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-2 font-semibold transition ${
+              className={`inline-flex items-center justify-center gap-1.5 rounded-full px-2.5 sm:px-3.5 py-2 font-bold transition ${
                 activeTab === "templates"
-                  ? "bg-emerald-500 text-white"
-                  : "text-zinc-400 hover:text-white"
+                  ? "bg-[#E6C76B] text-[#0B0C0E]"
+                  : "text-[#A2A8B4] hover:text-[#F4F2ED]"
               }`}
             >
               <Layers className="h-3.5 w-3.5 shrink-0" />
@@ -1732,10 +1732,10 @@ export default function TrainerDashboardPage() {
             <button
               type="button"
               onClick={() => setActiveTab("analytics")}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-2 font-semibold transition ${
+              className={`inline-flex items-center justify-center gap-1.5 rounded-full px-2.5 sm:px-3.5 py-2 font-bold transition ${
                 activeTab === "analytics"
-                  ? "bg-emerald-500 text-white"
-                  : "text-zinc-400 hover:text-white"
+                  ? "bg-[#E6C76B] text-[#0B0C0E]"
+                  : "text-[#A2A8B4] hover:text-[#F4F2ED]"
               }`}
             >
               <BarChart3 className="h-3.5 w-3.5 shrink-0" />

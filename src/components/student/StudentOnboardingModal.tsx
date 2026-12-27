@@ -42,7 +42,9 @@ export function StudentOnboardingModal({
   const [level, setLevel] = useState<ExperienceLevel>(
     profile.experience_level || "base"
   );
-  const [gymName, setGymName] = useState<string>(profile.gym_name || "");
+  const [gymName, setGymName] = useState<string>(
+    profile.gym_name || "Avila Spa"
+  );
   const [trainingMode, setTrainingMode] = useState<TrainingMode>(
     profile.training_mode || "con_entrenador"
   );
@@ -59,7 +61,7 @@ export function StudentOnboardingModal({
     setAge(profile.age ? String(profile.age) : "");
     setSex(profile.sex === "femenino" ? "femenino" : "masculino");
     setLevel(profile.experience_level || "base");
-    setGymName(profile.gym_name || "");
+    setGymName(profile.gym_name || "Avila Spa");
     setTrainingMode(profile.training_mode || "con_entrenador");
     setSelectedTrainerId(profile.trainer_id || "");
     setError(null);
@@ -134,7 +136,7 @@ export function StudentOnboardingModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 pt-safe p-0 sm:p-4 backdrop-blur-sm">
-      <div className="flex max-h-[88dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-emerald-500/40 bg-zinc-950 shadow-2xl pb-safe">
+      <div className="flex max-h-[88dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-[#3A352E] bg-[#0B0C0E] shadow-2xl pb-safe">
         <div className="flex items-start justify-between gap-3 border-b border-zinc-800 px-5 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-400/40 bg-amber-400/10 text-amber-300">
@@ -246,7 +248,7 @@ export function StudentOnboardingModal({
                 maxLength={80}
                 value={gymName}
                 onChange={(e) => setGymName(e.target.value)}
-                placeholder="Ej: Gold's Gym, Smart Fit, Gym local..."
+                placeholder="Ej: Avila Spa, Gold's Gym..."
                 className="w-full rounded-xl border border-zinc-800 bg-zinc-900 pl-10 pr-3.5 py-2.5 text-sm font-medium text-white outline-none focus:border-emerald-500"
               />
             </div>
@@ -347,7 +349,7 @@ export function StudentOnboardingModal({
           <button
             type="submit"
             disabled={saving}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-sm font-bold text-white hover:bg-emerald-400 disabled:opacity-60 transition"
+            className="flex w-full items-center justify-center gap-2 rounded-full bg-[#E6C76B] py-3 text-sm font-bold text-[#0B0C0E] hover:bg-[#F0D98E] disabled:opacity-60 transition"
           >
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}
             <span>Guardar y empezar a entrenar</span>

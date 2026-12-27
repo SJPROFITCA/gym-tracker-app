@@ -129,24 +129,27 @@ export default function LoginPage() {
     <main className="flex min-h-[100dvh] flex-col items-center justify-center bg-transparent px-5 pt-safe-page pb-safe-page">
       <div className="w-full max-w-md space-y-6">
         <div className="flex flex-col items-center text-center space-y-3">
-          <div className="h-32 w-32 overflow-hidden rounded-3xl border border-zinc-800/90 bg-[#07090F] shadow-[0_14px_38px_rgba(0,0,0,0.65)]">
+          <div className="h-20 w-20 overflow-hidden rounded-2xl border border-[#3A352E] bg-[#131519] p-1.5 shadow-[0_14px_38px_rgba(0,0,0,0.65)]">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src="/logo-hypro.png"
+              src="/logo-hypro-mark.png"
               alt="HYPRO ULTRA"
-              className="h-full w-full object-cover"
+              className="h-full w-full rounded-xl object-cover"
             />
           </div>
           <div>
-            <p className="text-sm text-zinc-400">
-              Entrenamiento por circuitos, cargas y Apple Health
+            <h1 className="font-display text-3xl font-extrabold tracking-wider uppercase text-[#F4F2ED] leading-none">
+              HYPRO <span className="text-[#E6C76B]">ULTRA</span>
+            </h1>
+            <p className="mt-1.5 text-[11px] font-semibold uppercase tracking-widest text-[#A2A8B4]">
+              Club Privado de Entrenamiento · Avila Spa
             </p>
           </div>
         </div>
 
         {invitedByTrainerId && (
-          <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
-            <UserCheck className="h-4 w-4 shrink-0 text-emerald-400" />
+          <div className="flex items-center gap-2.5 rounded-2xl border border-[#E6C76B]/40 bg-[#E6C76B]/10 px-4 py-3 text-xs text-[#F7E8B8]">
+            <UserCheck className="h-4 w-4 shrink-0 text-[#E6C76B]" />
             <span>
               Llegaste por <strong>enlace de invitación</strong>: al crear tu
               cuenta quedarás vinculado automáticamente a tu entrenador.
@@ -154,18 +157,18 @@ export default function LoginPage() {
           </div>
         )}
 
-        <div className="rounded-3xl border border-zinc-800 bg-zinc-900/70 p-6 shadow-xl space-y-5">
-          <div className="grid grid-cols-2 rounded-xl border border-zinc-800 bg-zinc-950 p-1 text-sm">
+        <div className="luxury-card rounded-3xl p-6 shadow-xl space-y-5">
+          <div className="grid grid-cols-2 rounded-full border border-[#24272E] bg-[#0B0C0E] p-1 text-xs">
             <button
               type="button"
               onClick={() => {
                 setMode("login");
                 setError(null);
               }}
-              className={`rounded-lg py-2 font-semibold transition ${
+              className={`rounded-full py-2 font-bold transition ${
                 mode === "login"
-                  ? "bg-emerald-500 text-white"
-                  : "text-zinc-400 hover:text-white"
+                  ? "bg-[#E6C76B] text-[#0B0C0E]"
+                  : "text-[#A2A8B4] hover:text-[#F4F2ED]"
               }`}
             >
               Iniciar sesión
@@ -176,10 +179,10 @@ export default function LoginPage() {
                 setMode("signup");
                 setError(null);
               }}
-              className={`rounded-lg py-2 font-semibold transition ${
+              className={`rounded-full py-2 font-bold transition ${
                 mode === "signup"
-                  ? "bg-emerald-500 text-white"
-                  : "text-zinc-400 hover:text-white"
+                  ? "bg-[#E6C76B] text-[#0B0C0E]"
+                  : "text-[#A2A8B4] hover:text-[#F4F2ED]"
               }`}
             >
               Crear cuenta
@@ -201,31 +204,31 @@ export default function LoginPage() {
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === "signup" && (
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-zinc-300">
+                <label className="mb-1.5 block text-xs font-medium text-[#D1D4DC]">
                   Nombre completo
                 </label>
                 <div className="relative">
-                  <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                  <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#737A8A]" />
                   <input
                     required
                     type="text"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Ej: Andrés Pereira"
-                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 pl-10 pr-3.5 py-3 text-sm text-white outline-none focus:border-emerald-500"
+                    className="w-full rounded-xl border border-[#24272E] bg-[#0B0C0E] pl-10 pr-3.5 py-3 text-sm text-[#F4F2ED] outline-none focus:border-[#E6C76B]"
                   />
                 </div>
               </div>
             )}
 
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-zinc-300">
+              <label className="mb-1.5 block text-xs font-medium text-[#D1D4DC]">
                 {mode === "login"
                   ? "Nombre de usuario o correo (mayúscula o minúscula)"
                   : "Nombre de usuario o correo electrónico"}
               </label>
               <div className="relative">
-                <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#737A8A]" />
                 <input
                   required
                   type="text"
@@ -238,17 +241,17 @@ export default function LoginPage() {
                       ? "Ej: RUBEN, MANUEL, ANDRES..."
                       : "Ej: tu@correo.com"
                   }
-                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 pl-10 pr-3.5 py-3 text-sm text-white outline-none focus:border-emerald-500"
+                  className="w-full rounded-xl border border-[#24272E] bg-[#0B0C0E] pl-10 pr-3.5 py-3 text-sm text-[#F4F2ED] outline-none focus:border-[#E6C76B]"
                 />
               </div>
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-zinc-300">
+              <label className="mb-1.5 block text-xs font-medium text-[#D1D4DC]">
                 Clave / Contraseña
               </label>
               <div className="relative">
-                <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#737A8A]" />
                 <input
                   required
                   minLength={mode === "signup" ? 4 : 1}
@@ -263,7 +266,7 @@ export default function LoginPage() {
                       ? "Clave (ej: 1234)"
                       : "Mínimo 4 dígitos (ej: 1234)"
                   }
-                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 pl-10 pr-3.5 py-3 text-sm text-white outline-none focus:border-emerald-500"
+                  className="w-full rounded-xl border border-[#24272E] bg-[#0B0C0E] pl-10 pr-3.5 py-3 text-sm text-[#F4F2ED] outline-none focus:border-[#E6C76B]"
                 />
               </div>
             </div>
@@ -271,7 +274,7 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 py-3 text-sm font-bold text-white hover:bg-emerald-400 disabled:opacity-60 transition"
+              className="flex w-full items-center justify-center gap-2 rounded-full bg-[#E6C76B] py-3 text-sm font-bold text-[#0B0C0E] hover:bg-[#F0D98E] disabled:opacity-60 transition"
             >
               {loading && <Loader2 className="h-4 w-4 animate-spin" />}
               <span>
