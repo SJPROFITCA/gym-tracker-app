@@ -961,6 +961,26 @@ export default function StudentGymPage() {
     });
   }, [swapTargetEx, swappedExercises, catalog]);
 
+  const crownMetrics = useMemo(() => {
+    if (!crownNow) return null;
+    const muscleMap = new Map<string, MuscleGroup>();
+    for (const ex of catalog) {
+      muscleMap.set(ex.id, ex.muscle_group);
+      muscleMap.set(ex.name.toLowerCase(), ex.muscle_group);
+    }
+    const nowMs = crownNow.getTime();
+    const recovery = computeMuscleRecovery(logs, muscleMap, nowMs);
+    const acwr = computeACWR(logs, nowMs);
+    const readiness = computeReadinessScore(recovery, healthMetrics, acwr);
+    const weekly = computeWeeklySummary(logs, catalog, crownNow);
+    const heat = computeAnnualHeatmap(logs, catalog, crownNow);
+    return {
+      readinessPct: readiness.score,
+      weekGymDone: weekly.gymDaysCount,
+      streakDays: heat.currentStreakDays,
+    };
+  }, [crownNow, logs, healthMetrics, catalog]);
+
   if (authLoading || !profile) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-zinc-950">
@@ -987,26 +1007,6 @@ export default function StudentGymPage() {
     activeRoutine && activeBlockIdx + 1 < activeRoutine.routine_blocks.length
       ? activeRoutine.routine_blocks[activeBlockIdx + 1]
       : null;
-
-  const crownMetrics = useMemo(() => {
-    if (!crownNow) return null;
-    const muscleMap = new Map<string, MuscleGroup>();
-    for (const ex of catalog) {
-      muscleMap.set(ex.id, ex.muscle_group);
-      muscleMap.set(ex.name.toLowerCase(), ex.muscle_group);
-    }
-    const nowMs = crownNow.getTime();
-    const recovery = computeMuscleRecovery(logs, muscleMap, nowMs);
-    const acwr = computeACWR(logs, nowMs);
-    const readiness = computeReadinessScore(recovery, healthMetrics, acwr);
-    const weekly = computeWeeklySummary(logs, catalog, crownNow);
-    const heat = computeAnnualHeatmap(logs, catalog, crownNow);
-    return {
-      readinessPct: readiness.score,
-      weekGymDone: weekly.gymDaysCount,
-      streakDays: heat.currentStreakDays,
-    };
-  }, [crownNow, logs, healthMetrics, catalog]);
 
   const isSoloStudent =
     profile.role === "alumno" && profile.training_mode === "solo";
