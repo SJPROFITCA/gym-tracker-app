@@ -62,21 +62,25 @@ import { ExercisePickerModal } from "@/components/ExercisePickerModal";
 import { StudentAnalyticsPanel } from "@/components/trainer/StudentAnalyticsPanel";
 import { WeeklyProgressCircles } from "@/components/WeeklyProgressCircles";
 import { ProgresoProOverview } from "@/components/progress/ProgresoProOverview";
-import type {
-  BlockExercise,
-  CardioIntensity,
-  CardioModality,
-  ExerciseCatalogItem,
-  HistoryAccess,
-  HealthMetric,
-  Profile,
-  Routine,
-  RoutineAbsFinisher,
-  RoutineAbsFinisherExercise,
-  RoutineBlock,
-  RoutineCardioFinisher,
-  SessionType,
-  WorkoutLog,
+import { MiniDayBodyMap } from "@/components/MiniBodySilhouette";
+import {
+  DEFAULT_UI_FEATURES,
+  type BlockExercise,
+  type CardioIntensity,
+  type CardioModality,
+  type ExerciseCatalogItem,
+  type HistoryAccess,
+  type HealthMetric,
+  type MuscleGroup,
+  type Profile,
+  type Routine,
+  type RoutineAbsFinisher,
+  type RoutineAbsFinisherExercise,
+  type RoutineBlock,
+  type RoutineCardioFinisher,
+  type SessionType,
+  type UiFeatures,
+  type WorkoutLog,
 } from "@/types/database";
 
 interface BlockWithExercises extends RoutineBlock {
@@ -109,6 +113,7 @@ export default function TrainerDashboardPage() {
     profile,
     loading: authLoading,
     updateWeightUnit,
+    updateUiFeatures,
     signOut,
   } = useProfile();
 
@@ -1253,11 +1258,17 @@ export default function TrainerDashboardPage() {
   const displayedRoutines =
     activeTab === "templates" ? filteredTemplates : routines;
 
+  const uiFeatures: UiFeatures = {
+    ...DEFAULT_UI_FEATURES,
+    ...(profile.ui_features || {}),
+  };
+
   return (
     <AppShell
       profile={profile}
       onSignOut={signOut}
       onChangeUnit={updateWeightUnit}
+      onUpdateUiFeatures={updateUiFeatures}
     >
       <div className="space-y-6">
         {actionToast && (
@@ -1881,6 +1892,8 @@ export default function TrainerDashboardPage() {
                 selectedStudentObj?.personal_goal_target_weight_kg ??
                 profile.personal_goal_target_weight_kg
               }
+              enableBodyMap3Modes={uiFeatures.body_map_3modes}
+              enableStrengthMetricsPro={uiFeatures.strength_metrics_pro}
               readOnly
             />
             <StudentAnalyticsPanel
@@ -1890,6 +1903,7 @@ export default function TrainerDashboardPage() {
               weightUnit={unit}
               catalog={catalog}
               canEditBodyProgress={selectedStudentId === profile.id}
+              showPhotoCompareSlider={uiFeatures.photo_compare_slider}
             />
           </div>
         ) : (
@@ -2016,6 +2030,20 @@ export default function TrainerDashboardPage() {
               displayedRoutines.map((routine) => {
                 const isOpen = expandedRoutineId === routine.id;
                 const meta = SESSION_TYPE_META[routine.session_type];
+                const dayMuscles: MuscleGroup[] = uiFeatures.body_map_3modes
+                  ? Array.from(
+                      new Set(
+                        routine.routine_blocks
+                          .flatMap((b) => b.block_exercises)
+                          .map(
+                            (ex) =>
+                              (ex.exercise?.muscle_group ||
+                                ex.muscle_group) as MuscleGroup | null
+                          )
+                          .filter((m): m is MuscleGroup => Boolean(m))
+                      )
+                    )
+                  : [];
 
                 return (
                   <div
@@ -2034,6 +2062,9 @@ export default function TrainerDashboardPage() {
                         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-400/40 bg-amber-400/10 text-xs font-bold text-amber-300">
                           D{routine.day_number || 1}
                         </div>
+                        {uiFeatures.body_map_3modes && dayMuscles.length > 0 && (
+                          <MiniDayBodyMap muscles={dayMuscles} active={isOpen} />
+                        )}
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
                             <h3 className="truncate text-sm font-bold text-white">
@@ -3485,6 +3516,7 @@ export default function TrainerDashboardPage() {
         allowCreate
         trainerId={profile.id}
         initialSex={selectedStudentObj?.sex === "femenino" ? "female" : "male"}
+        showVisualMusclePicker={uiFeatures.visual_muscle_picker}
         onClose={() => setPickerBlockId(null)}
         onCreated={(ex) => setCatalog((prev) => [ex, ...prev])}
         onSelect={(ex) => {
@@ -3500,6 +3532,7 @@ export default function TrainerDashboardPage() {
         trainerId={profile.id}
         initialMuscle="core"
         initialSex={selectedStudentObj?.sex === "femenino" ? "female" : "male"}
+        showVisualMusclePicker={uiFeatures.visual_muscle_picker}
         selectLabel="Agregar a abdominales"
         onClose={() => setAbsPickerRoutineId(null)}
         onCreated={(ex) => setCatalog((prev) => [ex, ...prev])}
@@ -3515,6 +3548,7 @@ export default function TrainerDashboardPage() {
         allowCreate
         trainerId={profile.id}
         initialSex={selectedStudentObj?.sex === "femenino" ? "female" : "male"}
+        showVisualMusclePicker={uiFeatures.visual_muscle_picker}
         onClose={() => setBrowseCatalogOpen(false)}
         onCreated={(ex) => setCatalog((prev) => [ex, ...prev])}
       />

@@ -18,6 +18,7 @@ import {
   computeACWR,
   computeMuscleRecovery,
   computeReadinessScore,
+  getRelativeStrengthLabel,
 } from "@/lib/analyticsPro";
 import { computeWeeklySummary } from "@/lib/weeklySummary";
 import {
@@ -29,8 +30,9 @@ import {
   getLatestWeightKg,
   toLocalDateKey,
   type BodyMapMuscleKey,
+  type BodyMapMuscleStat,
 } from "@/lib/progressProStats";
-import { displayToKg, formatWeight, kgToDisplay } from "@/lib/units";
+import { displayToKg, estimate1RMKg, formatWeight, kgToDisplay } from "@/lib/units";
 import type {
   DailyHabitLog,
   ExerciseCatalogItem,
@@ -53,6 +55,8 @@ interface ProgresoProOverviewProps {
   personalGoalStartDate: string | null;
   personalGoalTargetWeightKg: number | null;
   readOnly?: boolean;
+  enableBodyMap3Modes?: boolean;
+  enableStrengthMetricsPro?: boolean;
   onSavePersonalGoal?: (patch: {
     personal_goal_title: string | null;
     personal_goal_date: string | null;
@@ -90,6 +94,8 @@ function CountUpNumber({ value, suffix = "" }: { value: number; suffix?: string 
   );
 }
 
+type BodyMapViewMode = "volume" | "recovery" | "untrained";
+
 function muscleFillColor(sets: number): string {
   if (sets <= 0) return "#1a243b";
   if (sets <= 5) return "#1b4d96";
@@ -101,6 +107,35 @@ function muscleGlowFilter(sets: number): string | undefined {
   if (sets >= 12) return "drop-shadow(0 0 8px rgba(255, 209, 0, 0.55))";
   if (sets >= 6) return "drop-shadow(0 0 7px rgba(0, 123, 255, 0.55))";
   return undefined;
+}
+
+function bodyMapFill(stat: BodyMapMuscleStat, mode: BodyMapViewMode): string {
+  if (mode === "recovery") {
+    if (stat.recoveryPct < 55) return "#ff5a4e";
+    if (stat.recoveryPct < 85) return "#E6C76B";
+    return "#34D399";
+  }
+  if (mode === "untrained") {
+    return stat.setsThisWeek === 0 ? "#ff5a4e" : "#1C2926";
+  }
+  return muscleFillColor(stat.setsThisWeek);
+}
+
+function bodyMapGlow(
+  stat: BodyMapMuscleStat,
+  mode: BodyMapViewMode
+): string | undefined {
+  if (mode === "recovery") {
+    if (stat.recoveryPct < 55) return "drop-shadow(0 0 8px rgba(255, 90, 78, 0.6))";
+    if (stat.recoveryPct < 85) return "drop-shadow(0 0 7px rgba(230, 199, 107, 0.45))";
+    return "drop-shadow(0 0 6px rgba(52, 211, 153, 0.35))";
+  }
+  if (mode === "untrained") {
+    return stat.setsThisWeek === 0
+      ? "drop-shadow(0 0 8px rgba(255, 90, 78, 0.65))"
+      : undefined;
+  }
+  return muscleGlowFilter(stat.setsThisWeek);
 }
 
 const HEAT_COLORS = ["#131b2e", "#164a96", "#007bff", "#ffd100"] as const;
@@ -118,6 +153,8 @@ export function ProgresoProOverview({
   personalGoalStartDate,
   personalGoalTargetWeightKg,
   readOnly = false,
+  enableBodyMap3Modes = false,
+  enableStrengthMetricsPro = false,
   onSavePersonalGoal,
 }: ProgresoProOverviewProps) {
   const [refDate, setRefDate] = useState<Date | null>(null);
@@ -125,6 +162,7 @@ export function ProgresoProOverview({
   const [calMonth, setCalMonth] = useState<number>(0);
   const [selectedCalDay, setSelectedCalDay] = useState<number>(1);
   const [selectedMuscle, setSelectedMuscle] = useState<BodyMapMuscleKey>("pecho");
+  const [bodyMapMode, setBodyMapMode] = useState<BodyMapViewMode>("volume");
   const [activeHeatTip, setActiveHeatTip] = useState<string | null>(null);
 
   // Daily habits state (synced with public.daily_habit_logs)
@@ -274,6 +312,54 @@ export function ProgresoProOverview({
     [healthMetrics]
   );
 
+  const strengthMetricsPro = useMemo(() => {
+    let totalTonnageKg = 0;
+    let totalCompletedSets = 0;
+    const bestByExercise = new Map<
+      string,
+      { name: string; best1RMKg: number; maxWeightKg: number; bestReps: number }
+    >();
+
+    for (const log of logs) {
+      if (!log.completed) continue;
+      totalCompletedSets += 1;
+      const w = Number(log.weight_kg) || 0;
+      const r = Number(log.reps_completed) || 0;
+      if (w <= 0 || r <= 0) continue;
+      totalTonnageKg += w * r;
+      const est = estimate1RMKg(w, r);
+      const prev = bestByExercise.get(log.exercise_name);
+      if (!prev || est > prev.best1RMKg) {
+        bestByExercise.set(log.exercise_name, {
+          name: log.exercise_name,
+          best1RMKg: Math.round(est * 10) / 10,
+          maxWeightKg: w,
+          bestReps: r,
+        });
+      }
+    }
+
+    const topLifts = Array.from(bestByExercise.values())
+      .sort((a, b) => b.best1RMKg - a.best1RMKg)
+      .slice(0, 4)
+      .map((item) => {
+        const bwRatio =
+          latestWeightKg && latestWeightKg > 25
+            ? Math.round((item.best1RMKg / latestWeightKg) * 100) / 100
+            : null;
+        const bwPct = bwRatio !== null ? Math.round(bwRatio * 100) : null;
+        return { ...item, bwRatio, bwPct };
+      });
+
+    return {
+      totalTonnageKg: Math.round(totalTonnageKg),
+      totalTons: Math.round((totalTonnageKg / 1000) * 10) / 10,
+      carEquivalent: Math.round((totalTonnageKg / 1400) * 10) / 10,
+      totalCompletedSets,
+      topLifts,
+    };
+  }, [logs, latestWeightKg]);
+
   async function handleToggleHabit(
     field: "water_done" | "protein_done" | "creatine_done" | "sleep_done"
   ) {
@@ -408,6 +494,12 @@ export function ProgresoProOverview({
   const habitRingCirc = 125.66;
   const habitRingOffset = habitRingCirc * (1 - habitsDoneCount / checklistItems.length);
 
+  const activeBodyMode: BodyMapViewMode = enableBodyMap3Modes
+    ? bodyMapMode
+    : "volume";
+  const untrainedCount = BODY_MAP_ORDER.filter(
+    ({ key }) => bodyStats[key].setsThisWeek === 0
+  ).length;
   const curMuscle = bodyStats[selectedMuscle];
   const activeDayObj =
     monthCal.days.find((d) => d.dayNumber === selectedCalDay) || monthCal.days[0];
@@ -743,29 +835,93 @@ export function ProgresoProOverview({
         className="hypro-rise hypro-glass rounded-3xl p-4 sm:p-5 space-y-4"
         style={{ animationDelay: "180ms" }}
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
-              Mapa Corporal Semanal · Series Reales
+              {activeBodyMode === "recovery"
+                ? "Mapa Corporal · Recuperación Muscular"
+                : activeBodyMode === "untrained"
+                  ? `Mapa Corporal · Zonas Sin Entrenar (${untrainedCount})`
+                  : "Mapa Corporal Semanal · Series Reales"}
             </p>
             <h3 className="text-base sm:text-lg font-black text-white">
-              Frente y Espalda iluminados por intensidad
+              {activeBodyMode === "recovery"
+                ? "Frente y Espalda por nivel de recuperación"
+                : activeBodyMode === "untrained"
+                  ? "Músculos sin estímulo esta semana"
+                  : "Frente y Espalda iluminados por intensidad"}
             </h3>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-[10px] text-zinc-400">
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-sm bg-[#1a243b]" />0
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-sm bg-[#1b4d96]" />1–5
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-sm bg-[#007bff]" />6–11
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-sm bg-[#ffd100]" />
-              12+ series
-            </span>
+
+          <div className="flex flex-col items-start sm:items-end gap-2">
+            {enableBodyMap3Modes && (
+              <div className="inline-flex rounded-xl border border-[#24272E] bg-[#0B0C0E]/90 p-0.5 text-[11px] font-bold">
+                {(
+                  [
+                    ["volume", "Volumen"],
+                    ["recovery", "Recuperación"],
+                    ["untrained", "Sin entrenar"],
+                  ] as const
+                ).map(([modeKey, label]) => (
+                  <button
+                    key={modeKey}
+                    type="button"
+                    onClick={() => setBodyMapMode(modeKey)}
+                    className={`rounded-lg px-2.5 py-1 transition ${
+                      activeBodyMode === modeKey
+                        ? "bg-[#E6C76B] text-[#0B0C0E]"
+                        : "text-[#A2A8B4] hover:text-white"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {activeBodyMode === "volume" ? (
+              <div className="flex flex-wrap items-center gap-2 text-[10px] text-zinc-400">
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-[#1a243b]" />0
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-[#1b4d96]" />1–5
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-[#007bff]" />6–11
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-[#ffd100]" />
+                  12+ series
+                </span>
+              </div>
+            ) : activeBodyMode === "recovery" ? (
+              <div className="flex flex-wrap items-center gap-2 text-[10px] text-zinc-400">
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-[#ff5a4e]" />
+                  Fatigado (&lt;55%)
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-[#E6C76B]" />
+                  Recuperando
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-[#34D399]" />
+                  Listo (85%+)
+                </span>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 text-[10px] text-zinc-400">
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-[#ff5a4e]" />
+                  Sin entrenar esta semana
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2.5 w-2.5 rounded-sm bg-[#1C2926]" />
+                  Ya trabajado
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -793,10 +949,10 @@ export function ProgresoProOverview({
                       d={d}
                       onClick={() => setSelectedMuscle("hombro")}
                       className="hypro-muscle-zone"
-                      fill={muscleFillColor(bodyStats.hombro.setsThisWeek)}
+                      fill={bodyMapFill(bodyStats.hombro, activeBodyMode)}
                       stroke={selectedMuscle === "hombro" ? "#ffffff" : "#0b101d"}
                       strokeWidth={selectedMuscle === "hombro" ? 1.6 : 1.2}
-                      style={{ filter: muscleGlowFilter(bodyStats.hombro.setsThisWeek) }}
+                      style={{ filter: bodyMapGlow(bodyStats.hombro, activeBodyMode) }}
                     />
                   )
                 )}
@@ -809,10 +965,10 @@ export function ProgresoProOverview({
                       d={d}
                       onClick={() => setSelectedMuscle("pecho")}
                       className="hypro-muscle-zone"
-                      fill={muscleFillColor(bodyStats.pecho.setsThisWeek)}
+                      fill={bodyMapFill(bodyStats.pecho, activeBodyMode)}
                       stroke={selectedMuscle === "pecho" ? "#ffffff" : "#0b101d"}
                       strokeWidth={selectedMuscle === "pecho" ? 1.6 : 1.2}
-                      style={{ filter: muscleGlowFilter(bodyStats.pecho.setsThisWeek) }}
+                      style={{ filter: bodyMapGlow(bodyStats.pecho, activeBodyMode) }}
                     />
                   )
                 )}
@@ -825,10 +981,10 @@ export function ProgresoProOverview({
                       d={d}
                       onClick={() => setSelectedMuscle("biceps")}
                       className="hypro-muscle-zone"
-                      fill={muscleFillColor(bodyStats.biceps.setsThisWeek)}
+                      fill={bodyMapFill(bodyStats.biceps, activeBodyMode)}
                       stroke={selectedMuscle === "biceps" ? "#ffffff" : "#0b101d"}
                       strokeWidth={selectedMuscle === "biceps" ? 1.6 : 1.2}
-                      style={{ filter: muscleGlowFilter(bodyStats.biceps.setsThisWeek) }}
+                      style={{ filter: bodyMapGlow(bodyStats.biceps, activeBodyMode) }}
                     />
                   )
                 )}
@@ -838,10 +994,10 @@ export function ProgresoProOverview({
                   d="M67 104 L113 104 L110 156 L70 156 Z"
                   onClick={() => setSelectedMuscle("abdomen")}
                   className="hypro-muscle-zone"
-                  fill={muscleFillColor(bodyStats.abdomen.setsThisWeek)}
+                  fill={bodyMapFill(bodyStats.abdomen, activeBodyMode)}
                   stroke={selectedMuscle === "abdomen" ? "#ffffff" : "#0b101d"}
                   strokeWidth={selectedMuscle === "abdomen" ? 1.6 : 1.2}
-                  style={{ filter: muscleGlowFilter(bodyStats.abdomen.setsThisWeek) }}
+                  style={{ filter: bodyMapGlow(bodyStats.abdomen, activeBodyMode) }}
                 />
                 <line x1="90" y1="106" x2="90" y2="154" stroke="#07090f" strokeWidth="1.4" pointerEvents="none" />
                 <line x1="72" y1="122" x2="108" y2="122" stroke="#07090f" strokeWidth="1.2" pointerEvents="none" />
@@ -857,10 +1013,10 @@ export function ProgresoProOverview({
                     d={d}
                     onClick={() => setSelectedMuscle("piernas")}
                     className="hypro-muscle-zone"
-                    fill={muscleFillColor(bodyStats.piernas.setsThisWeek)}
+                    fill={bodyMapFill(bodyStats.piernas, activeBodyMode)}
                     stroke={selectedMuscle === "piernas" ? "#ffffff" : "#0b101d"}
                     strokeWidth={selectedMuscle === "piernas" ? 1.6 : 1.2}
-                    style={{ filter: muscleGlowFilter(bodyStats.piernas.setsThisWeek) }}
+                    style={{ filter: bodyMapGlow(bodyStats.piernas, activeBodyMode) }}
                   />
                 ))}
               </svg>
@@ -885,10 +1041,10 @@ export function ProgresoProOverview({
                       d={d}
                       onClick={() => setSelectedMuscle("hombro")}
                       className="hypro-muscle-zone"
-                      fill={muscleFillColor(bodyStats.hombro.setsThisWeek)}
+                      fill={bodyMapFill(bodyStats.hombro, activeBodyMode)}
                       stroke={selectedMuscle === "hombro" ? "#ffffff" : "#0b101d"}
                       strokeWidth={selectedMuscle === "hombro" ? 1.6 : 1.2}
-                      style={{ filter: muscleGlowFilter(bodyStats.hombro.setsThisWeek) }}
+                      style={{ filter: bodyMapGlow(bodyStats.hombro, activeBodyMode) }}
                     />
                   )
                 )}
@@ -898,10 +1054,10 @@ export function ProgresoProOverview({
                   d="M63 58 L90 54 L117 58 L122 92 L110 144 L90 150 L70 144 L58 92 Z"
                   onClick={() => setSelectedMuscle("espalda")}
                   className="hypro-muscle-zone"
-                  fill={muscleFillColor(bodyStats.espalda.setsThisWeek)}
+                  fill={bodyMapFill(bodyStats.espalda, activeBodyMode)}
                   stroke={selectedMuscle === "espalda" ? "#ffffff" : "#0b101d"}
                   strokeWidth={selectedMuscle === "espalda" ? 1.6 : 1.2}
-                  style={{ filter: muscleGlowFilter(bodyStats.espalda.setsThisWeek) }}
+                  style={{ filter: bodyMapGlow(bodyStats.espalda, activeBodyMode) }}
                 />
                 <line x1="90" y1="58" x2="90" y2="148" stroke="#07090f" strokeWidth="1.4" pointerEvents="none" />
 
@@ -913,10 +1069,10 @@ export function ProgresoProOverview({
                       d={d}
                       onClick={() => setSelectedMuscle("triceps")}
                       className="hypro-muscle-zone"
-                      fill={muscleFillColor(bodyStats.triceps.setsThisWeek)}
+                      fill={bodyMapFill(bodyStats.triceps, activeBodyMode)}
                       stroke={selectedMuscle === "triceps" ? "#ffffff" : "#0b101d"}
                       strokeWidth={selectedMuscle === "triceps" ? 1.6 : 1.2}
-                      style={{ filter: muscleGlowFilter(bodyStats.triceps.setsThisWeek) }}
+                      style={{ filter: bodyMapGlow(bodyStats.triceps, activeBodyMode) }}
                     />
                   )
                 )}
@@ -935,10 +1091,10 @@ export function ProgresoProOverview({
                     d={d}
                     onClick={() => setSelectedMuscle("piernas")}
                     className="hypro-muscle-zone"
-                    fill={muscleFillColor(bodyStats.piernas.setsThisWeek)}
+                    fill={bodyMapFill(bodyStats.piernas, activeBodyMode)}
                     stroke={selectedMuscle === "piernas" ? "#ffffff" : "#0b101d"}
                     strokeWidth={selectedMuscle === "piernas" ? 1.6 : 1.2}
-                    style={{ filter: muscleGlowFilter(bodyStats.piernas.setsThisWeek) }}
+                    style={{ filter: bodyMapGlow(bodyStats.piernas, activeBodyMode) }}
                   />
                 ))}
               </svg>
@@ -952,20 +1108,38 @@ export function ProgresoProOverview({
                 <div>
                   <span
                     className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
-                      curMuscle.setsThisWeek >= 12
-                        ? "border-amber-400/50 bg-amber-400/15 text-amber-300"
-                        : curMuscle.setsThisWeek >= 6
-                          ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-200"
-                          : "border-white/15 bg-white/5 text-zinc-300"
+                      activeBodyMode === "untrained" && curMuscle.setsThisWeek === 0
+                        ? "border-[#ff5a4e]/60 bg-[#ff5a4e]/15 text-[#ff867d]"
+                        : activeBodyMode === "recovery"
+                          ? curMuscle.recoveryPct >= 85
+                            ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-200"
+                            : curMuscle.recoveryPct >= 55
+                              ? "border-amber-400/50 bg-amber-400/15 text-amber-300"
+                              : "border-[#ff5a4e]/60 bg-[#ff5a4e]/15 text-[#ff867d]"
+                          : curMuscle.setsThisWeek >= 12
+                            ? "border-amber-400/50 bg-amber-400/15 text-amber-300"
+                            : curMuscle.setsThisWeek >= 6
+                              ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-200"
+                              : "border-white/15 bg-white/5 text-zinc-300"
                     }`}
                   >
-                    {curMuscle.setsThisWeek >= 12
-                      ? "Volumen Alto / Óptimo"
-                      : curMuscle.setsThisWeek >= 6
-                        ? "En Progreso"
-                        : curMuscle.setsThisWeek > 0
-                          ? "Estímulo Ligero"
-                          : "Sin series esta semana"}
+                    {activeBodyMode === "recovery"
+                      ? curMuscle.recoveryPct >= 85
+                        ? "Listo para entrenar"
+                        : curMuscle.recoveryPct >= 55
+                          ? "En recuperación"
+                          : "Fatiga reciente"
+                      : activeBodyMode === "untrained"
+                        ? curMuscle.setsThisWeek === 0
+                          ? "Sin entrenar esta semana"
+                          : "Trabajado esta semana"
+                        : curMuscle.setsThisWeek >= 12
+                          ? "Volumen Alto / Óptimo"
+                          : curMuscle.setsThisWeek >= 6
+                            ? "En Progreso"
+                            : curMuscle.setsThisWeek > 0
+                              ? "Estímulo Ligero"
+                              : "Sin series esta semana"}
                   </span>
                   <h4 className="mt-1.5 text-lg font-black text-white">
                     {curMuscle.name}
@@ -978,10 +1152,21 @@ export function ProgresoProOverview({
                   </p>
                 </div>
                 <div className="text-right">
-                  <p className="text-3xl font-black tabular-nums text-white leading-none">
-                    {curMuscle.setsThisWeek}
-                  </p>
-                  <span className="text-[10px] text-zinc-400">series / sem</span>
+                  {activeBodyMode === "recovery" ? (
+                    <>
+                      <p className="text-3xl font-black tabular-nums text-white leading-none">
+                        {curMuscle.recoveryPct}%
+                      </p>
+                      <span className="text-[10px] text-zinc-400">recuperado</span>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-3xl font-black tabular-nums text-white leading-none">
+                        {curMuscle.setsThisWeek}
+                      </p>
+                      <span className="text-[10px] text-zinc-400">series / sem</span>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -990,7 +1175,7 @@ export function ProgresoProOverview({
                   <p className="text-[10px] text-zinc-400">Recuperación</p>
                   <p
                     className={`font-black mt-0.5 ${
-                      curMuscle.recoveryPct >= 80
+                      curMuscle.recoveryPct >= 85
                         ? "text-green-400"
                         : curMuscle.recoveryPct >= 55
                           ? "text-amber-300"
@@ -1013,6 +1198,14 @@ export function ProgresoProOverview({
               {BODY_MAP_ORDER.map(({ key, name }) => {
                 const st = bodyStats[key];
                 const active = key === selectedMuscle;
+                const badgeText =
+                  activeBodyMode === "recovery"
+                    ? `${st.recoveryPct}%`
+                    : activeBodyMode === "untrained"
+                      ? st.setsThisWeek === 0
+                        ? "0"
+                        : "✓"
+                      : `${st.setsThisWeek}`;
                 return (
                   <button
                     key={key}
@@ -1021,11 +1214,13 @@ export function ProgresoProOverview({
                     className={`rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition ${
                       active
                         ? "border-amber-400 bg-amber-400/15 text-amber-300"
-                        : "border-white/10 bg-black/25 text-zinc-300 hover:border-white/25"
+                        : activeBodyMode === "untrained" && st.setsThisWeek === 0
+                          ? "border-[#ff5a4e]/45 bg-[#ff5a4e]/10 text-[#ff9b93]"
+                          : "border-white/10 bg-black/25 text-zinc-300 hover:border-white/25"
                     }`}
                   >
                     {name}{" "}
-                    <span className="opacity-75">({st.setsThisWeek})</span>
+                    <span className="opacity-75">({badgeText})</span>
                   </button>
                 );
               })}
@@ -1033,6 +1228,135 @@ export function ProgresoProOverview({
           </div>
         </div>
       </section>
+
+      {/* 3B. OPTIONAL PRO: STRENGTH % BODY WEIGHT + TOTAL TONNAGE */}
+      {enableStrengthMetricsPro && (
+        <section
+          className="hypro-rise hypro-glass rounded-3xl p-4 sm:p-5 space-y-4 border border-[#E6C76B]/25"
+          style={{ animationDelay: "210ms" }}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#E6C76B]">
+                Fuerza Relativa y Tonelaje Acumulado
+              </p>
+              <h3 className="text-base sm:text-lg font-black text-white">
+                Tus levantamientos como % de tu peso corporal
+              </h3>
+            </div>
+            {latestWeightKg != null && (
+              <span className="inline-flex items-center rounded-full border border-white/10 bg-black/35 px-3 py-1 text-[11px] font-bold text-[#F4F2ED]">
+                Peso base: {formatWeight(latestWeightKg, weightUnit)}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="rounded-2xl border border-[#E6C76B]/30 bg-gradient-to-br from-[#E6C76B]/12 to-black/30 p-3.5">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#E6C76B]">
+                Toneladas levantadas
+              </p>
+              <p className="mt-1 text-2xl sm:text-3xl font-black text-white tabular-nums">
+                {weightUnit === "lb"
+                  ? `${Math.round(strengthMetricsPro.totalTonnageKg * 2.20462).toLocaleString()} lb`
+                  : `${strengthMetricsPro.totalTons} t`}
+              </p>
+              <p className="mt-0.5 text-[11px] text-zinc-400">
+                {strengthMetricsPro.carEquivalent > 0
+                  ? `≈ ${strengthMetricsPro.carEquivalent} carros compactos movidos`
+                  : "Completa series con peso para sumar tonelaje"}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-white/10 bg-black/30 p-3.5">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                Peso histórico exacto
+              </p>
+              <p className="mt-1 text-2xl sm:text-3xl font-black text-white tabular-nums">
+                {weightUnit === "lb"
+                  ? `${(Math.round((strengthMetricsPro.totalTonnageKg * 2.20462) / 100) / 10).toLocaleString()}k`
+                  : `${strengthMetricsPro.totalTonnageKg.toLocaleString()}`}
+                <span className="ml-1 text-sm font-bold text-zinc-400">
+                  {weightUnit === "lb" ? "lb" : "kg"}
+                </span>
+              </p>
+              <p className="mt-0.5 text-[11px] text-emerald-300 font-semibold">
+                {strengthMetricsPro.totalCompletedSets} series completadas
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-white/10 bg-black/30 p-3.5">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                Mejor fuerza relativa
+              </p>
+              <p className="mt-1 text-2xl sm:text-3xl font-black text-[#E6C76B] tabular-nums">
+                {strengthMetricsPro.topLifts[0]?.bwPct != null
+                  ? `${strengthMetricsPro.topLifts[0].bwPct}%`
+                  : strengthMetricsPro.topLifts[0]
+                    ? formatWeight(strengthMetricsPro.topLifts[0].best1RMKg, weightUnit)
+                    : "—"}
+              </p>
+              <p className="mt-0.5 text-[11px] text-zinc-400 truncate">
+                {strengthMetricsPro.topLifts[0]?.bwRatio != null
+                  ? `${strengthMetricsPro.topLifts[0].bwRatio}× tu peso · ${getRelativeStrengthLabel(strengthMetricsPro.topLifts[0].bwRatio)}`
+                  : strengthMetricsPro.topLifts[0]?.name || "Registra peso corporal en Salud"}
+              </p>
+            </div>
+          </div>
+
+          {strengthMetricsPro.topLifts.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {strengthMetricsPro.topLifts.map((lift) => {
+                const barWidth =
+                  lift.bwPct != null
+                    ? Math.min(100, Math.max(12, Math.round((lift.bwPct / 200) * 100)))
+                    : 50;
+                return (
+                  <div
+                    key={lift.name}
+                    className="rounded-2xl border border-white/10 bg-black/30 p-3 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-bold text-white">
+                          {lift.name}
+                        </p>
+                        <p className="text-[11px] text-zinc-400">
+                          1RM est.{" "}
+                          <strong className="text-zinc-200">
+                            {formatWeight(lift.best1RMKg, weightUnit)}
+                          </strong>{" "}
+                          ({formatWeight(lift.maxWeightKg, weightUnit)} × {lift.bestReps})
+                        </p>
+                      </div>
+                      {lift.bwPct != null && lift.bwRatio != null ? (
+                        <span className="shrink-0 rounded-lg border border-[#E6C76B]/40 bg-[#E6C76B]/15 px-2 py-0.5 text-xs font-black text-[#E6C76B] tabular-nums">
+                          {lift.bwPct}% · {lift.bwRatio}×
+                        </span>
+                      ) : (
+                        <span className="shrink-0 rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-zinc-400">
+                          Sin peso corp.
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#34D399] via-[#E6C76B] to-[#ff5a4e]"
+                        style={{ width: `${barWidth}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="rounded-xl border border-dashed border-white/10 py-4 text-center text-xs text-zinc-400">
+              Completa tus primeras series con carga en Modo Gym para calcular tus % de peso corporal y toneladas.
+            </p>
+          )}
+        </section>
+      )}
 
       {/* 4. FULL MONTHLY CALENDAR (L M M J V S D) */}
       <section

@@ -50,6 +50,7 @@ interface StudentAnalyticsPanelProps {
   catalog?: ExerciseCatalogItem[];
   canEditBodyProgress?: boolean;
   historyWindowDays?: number | null;
+  showPhotoCompareSlider?: boolean;
 }
 
 function formatShortDate(iso: string) {
@@ -65,6 +66,7 @@ export function StudentAnalyticsPanel({
   catalog = [],
   canEditBodyProgress = false,
   historyWindowDays = null,
+  showPhotoCompareSlider = false,
 }: StudentAnalyticsPanelProps) {
   const exerciseNames = useMemo(() => {
     const set = new Set<string>();
@@ -1140,6 +1142,7 @@ export function StudentAnalyticsPanel({
         studentId={studentId}
         weightUnit={weightUnit}
         readOnly={!canEditBodyProgress}
+        showCompareSlider={showPhotoCompareSlider}
       />
     </div>
   );

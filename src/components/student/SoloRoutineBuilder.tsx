@@ -47,6 +47,7 @@ interface SoloRoutineBuilderProps {
   routines: SoloRoutineWithBlocks[];
   catalog: ExerciseCatalogItem[];
   initialSex?: "male" | "female";
+  showVisualMusclePicker?: boolean;
   onUpdated: () => Promise<void>;
   onPreviewExercise: (ex: ExerciseCatalogItem) => void;
 }
@@ -56,6 +57,7 @@ export function SoloRoutineBuilder({
   routines,
   catalog,
   initialSex = "male",
+  showVisualMusclePicker = false,
   onUpdated,
   onPreviewExercise,
 }: SoloRoutineBuilderProps) {
@@ -712,6 +714,7 @@ export function SoloRoutineBuilder({
         open={Boolean(pickerBlockId)}
         catalog={catalog}
         initialSex={initialSex}
+        showVisualMusclePicker={showVisualMusclePicker}
         onClose={() => setPickerBlockId(null)}
         onSelect={(ex) => {
           if (pickerBlockId) handleAddExercise(pickerBlockId, ex);
@@ -723,6 +726,7 @@ export function SoloRoutineBuilder({
         catalog={catalog}
         initialMuscle="core"
         initialSex={initialSex}
+        showVisualMusclePicker={showVisualMusclePicker}
         selectLabel="Agregar a abdominales"
         onClose={() => setAbsPickerRoutineId(null)}
         onSelect={(ex) => {

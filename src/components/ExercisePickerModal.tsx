@@ -10,6 +10,7 @@ import {
   MUSCLE_GROUPS,
 } from "@/lib/labels";
 import { ExerciseMediaPreview } from "@/components/ExerciseMediaPreview";
+import { VisualMuscleFilterSvg } from "@/components/MiniBodySilhouette";
 import type {
   EquipmentType,
   ExerciseCatalogItem,
@@ -23,6 +24,7 @@ interface ExercisePickerModalProps {
   trainerId?: string;
   initialMuscle?: MuscleGroup | "all";
   initialSex?: "male" | "female";
+  showVisualMusclePicker?: boolean;
   selectLabel?: string;
   onClose: () => void;
   onSelect?: (exercise: ExerciseCatalogItem) => void;
@@ -36,6 +38,7 @@ export function ExercisePickerModal({
   trainerId,
   initialMuscle = "all",
   initialSex = "male",
+  showVisualMusclePicker = false,
   selectLabel = "Agregar al circuito",
   onClose,
   onSelect,
@@ -442,6 +445,12 @@ export function ExercisePickerModal({
 
               {/* Filters */}
               <div className="space-y-2">
+                {showVisualMusclePicker && (
+                  <VisualMuscleFilterSvg
+                    selected={muscle}
+                    onSelect={setMuscle}
+                  />
+                )}
                 <div className="flex gap-1.5 overflow-x-auto pb-1">
                   <button
                     type="button"

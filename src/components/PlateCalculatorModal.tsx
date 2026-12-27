@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Disc3, X } from "lucide-react";
 import { calculatePlates } from "@/lib/units";
 import type { WeightUnit } from "@/types/database";
@@ -22,6 +22,13 @@ export function PlateCalculatorModal({
   const [targetWeight, setTargetWeight] = useState(initialWeight);
   const [barWeight, setBarWeight] = useState(defaultBar);
 
+  useEffect(() => {
+    if (open) {
+      setTargetWeight(initialWeight);
+      setBarWeight(unit === "lb" ? 45 : 20);
+    }
+  }, [open, initialWeight, unit]);
+
   if (!open) return null;
 
   const breakdown = calculatePlates(targetWeight, unit, barWeight);
@@ -33,12 +40,12 @@ export function PlateCalculatorModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-3xl border border-zinc-800 bg-zinc-950 p-5 space-y-4 shadow-2xl"
+        className="w-full max-w-md rounded-3xl border border-[#24272E] bg-[#131519] p-5 space-y-4 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Disc3 className="h-5 w-5 text-emerald-400" />
+            <Disc3 className="h-5 w-5 text-[#E6C76B]" />
             <div>
               <h3 className="text-sm font-bold text-white">
                 Calculadora de discos en barra
@@ -83,8 +90,8 @@ export function PlateCalculatorModal({
                   onClick={() => setBarWeight(b)}
                   className={`flex-1 rounded-xl border py-2 text-xs font-bold transition ${
                     barWeight === b
-                      ? "border-emerald-500 bg-emerald-500/20 text-emerald-300"
-                      : "border-zinc-800 bg-zinc-900 text-zinc-400"
+                      ? "border-[#E6C76B] bg-[#E6C76B]/20 text-[#E6C76B]"
+                      : "border-[#24272E] bg-[#0B0C0E] text-zinc-400"
                   }`}
                 >
                   {b}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Camera,
   Loader2,
@@ -23,6 +23,7 @@ interface BodyProgressSectionProps {
   studentId: string;
   weightUnit: WeightUnit;
   readOnly?: boolean;
+  showCompareSlider?: boolean;
 }
 
 const POSE_LABELS: Record<PhotoPose, string> = {
@@ -45,6 +46,7 @@ export function BodyProgressSection({
   studentId,
   weightUnit,
   readOnly = false,
+  showCompareSlider = false,
 }: BodyProgressSectionProps) {
   const [measurements, setMeasurements] = useState<BodyMeasurement[]>([]);
   const [photos, setPhotos] = useState<ProgressPhoto[]>([]);
@@ -55,6 +57,17 @@ export function BodyProgressSection({
   const [beforePhotoId, setBeforePhotoId] = useState<string>("");
   const [afterPhotoId, setAfterPhotoId] = useState<string>("");
   const [sliderPct, setSliderPct] = useState<number>(50);
+  const [draggingSlider, setDraggingSlider] = useState<boolean>(false);
+  const compareFrameRef = useRef<HTMLDivElement | null>(null);
+
+  function updateSliderFromClientX(clientX: number) {
+    const el = compareFrameRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const pct = Math.min(100, Math.max(0, ((clientX - rect.left) / rect.width) * 100));
+    setSliderPct(Math.round(pct));
+  }
 
   // Measurement form
   const [mDate, setMDate] = useState("");
@@ -280,97 +293,142 @@ export function BodyProgressSection({
           </span>
         </div>
 
-        {/* Before / After Slider Comparator (when 2+ photos exist) */}
-        {photos.length >= 2 &&
+        {/* Before / After Slider Comparator (gated by optional Pro toggle) */}
+        {showCompareSlider &&
+          photos.length >= 2 &&
           beforePhoto &&
           afterPhoto &&
           signedUrls[beforePhoto.id] &&
-          signedUrls[afterPhoto.id] && (
-            <div className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-950/70 p-3.5">
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="inline-flex items-center gap-1.5 font-semibold text-amber-300">
-                  <SlidersHorizontal className="h-3.5 w-3.5" />
-                  <span>Comparador Antes / Después</span>
-                </span>
-                <div className="flex gap-1.5">
-                  <select
-                    value={beforePhoto.id}
-                    onChange={(e) => setBeforePhotoId(e.target.value)}
-                    className="rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-white"
-                  >
-                    {photos.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        Antes: {p.taken_at} ({POSE_LABELS[p.pose]})
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={afterPhoto.id}
-                    onChange={(e) => setAfterPhotoId(e.target.value)}
-                    className="rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-white"
-                  >
-                    {photos.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        Después: {p.taken_at} ({POSE_LABELS[p.pose]})
-                      </option>
-                    ))}
-                  </select>
+          signedUrls[afterPhoto.id] && (() => {
+            const daysDiff = Math.abs(
+              Math.round(
+                (new Date(afterPhoto.taken_at).getTime() -
+                  new Date(beforePhoto.taken_at).getTime()) /
+                  86_400_000
+              )
+            );
+            const weightDeltaKg =
+              beforePhoto.weight_kg != null && afterPhoto.weight_kg != null
+                ? Math.round((afterPhoto.weight_kg - beforePhoto.weight_kg) * 10) / 10
+                : null;
+            return (
+              <div className="space-y-3 rounded-2xl border border-[#E6C76B]/25 bg-zinc-950/75 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#E6C76B]">
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    <span>Comparador Antes / Después</span>
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    <select
+                      value={beforePhoto.id}
+                      onChange={(e) => setBeforePhotoId(e.target.value)}
+                      className="rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-white"
+                    >
+                      {photos.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          Antes: {p.taken_at} ({POSE_LABELS[p.pose]})
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={afterPhoto.id}
+                      onChange={(e) => setAfterPhotoId(e.target.value)}
+                      className="rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-white"
+                    >
+                      {photos.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          Después: {p.taken_at} ({POSE_LABELS[p.pose]})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-              </div>
 
-              <div className="relative mx-auto aspect-[3/4] max-h-96 w-full max-w-sm overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900 select-none">
-                {/* AFTER image (full base) */}
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={signedUrls[afterPhoto.id]}
-                  alt="Después"
-                  className="absolute inset-0 h-full w-full object-cover"
-                />
-
-                {/* BEFORE image (clipped by slider) */}
                 <div
-                  className="absolute inset-0 overflow-hidden"
-                  style={{ clipPath: `inset(0 ${100 - sliderPct}% 0 0)` }}
+                  ref={compareFrameRef}
+                  onPointerDown={(e) => {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    setDraggingSlider(true);
+                    updateSliderFromClientX(e.clientX);
+                  }}
+                  onPointerMove={(e) => {
+                    if (!draggingSlider) return;
+                    updateSliderFromClientX(e.clientX);
+                  }}
+                  onPointerUp={() => setDraggingSlider(false)}
+                  onPointerCancel={() => setDraggingSlider(false)}
+                  className="relative mx-auto aspect-[3/4] max-h-96 w-full max-w-sm overflow-hidden rounded-2xl border border-[#24272E] bg-zinc-900 select-none touch-none cursor-ew-resize"
                 >
+                  {/* AFTER image (full base) */}
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={signedUrls[beforePhoto.id]}
-                    alt="Antes"
-                    className="h-full w-full object-cover"
+                    src={signedUrls[afterPhoto.id]}
+                    alt="Después"
+                    draggable={false}
+                    className="pointer-events-none absolute inset-0 h-full w-full object-cover"
                   />
+
+                  {/* BEFORE image (clipped by slider) */}
+                  <div
+                    className="pointer-events-none absolute inset-0 overflow-hidden"
+                    style={{ clipPath: `inset(0 ${100 - sliderPct}% 0 0)` }}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={signedUrls[beforePhoto.id]}
+                      alt="Antes"
+                      draggable={false}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+
+                  {/* Vertical Gold Divider + Drag Handle */}
+                  <div
+                    className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-[#E6C76B] shadow"
+                    style={{ left: `${sliderPct}%` }}
+                  >
+                    <div className="absolute top-1/2 -left-4 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#E6C76B] bg-[#0B0C0E]/90 text-[11px] font-black text-[#E6C76B] shadow-lg">
+                      ⇄
+                    </div>
+                  </div>
+
+                  {/* Corner labels */}
+                  <div className="pointer-events-none absolute left-2.5 top-2.5 rounded-lg bg-zinc-950/80 px-2 py-1 text-[10px] font-bold text-white backdrop-blur-sm">
+                    ANTES · {beforePhoto.taken_at}
+                    {beforePhoto.weight_kg != null
+                      ? ` · ${formatWeight(beforePhoto.weight_kg, weightUnit)}`
+                      : ""}
+                  </div>
+                  <div className="pointer-events-none absolute right-2.5 top-2.5 rounded-lg bg-[#E6C76B] px-2 py-1 text-[10px] font-black text-[#0B0C0E] shadow">
+                    DESPUÉS · {afterPhoto.taken_at}
+                    {afterPhoto.weight_kg != null
+                      ? ` · ${formatWeight(afterPhoto.weight_kg, weightUnit)}`
+                      : ""}
+                  </div>
+
+                  {/* Bottom delta pill */}
+                  {(daysDiff > 0 || weightDeltaKg !== null) && (
+                    <div className="pointer-events-none absolute bottom-2.5 left-1/2 -translate-x-1/2 rounded-full border border-white/15 bg-[#0B0C0E]/85 px-3 py-1 text-[10px] font-bold text-[#F4F2ED] backdrop-blur-sm whitespace-nowrap">
+                      {daysDiff > 0 ? `${daysDiff} días de diferencia` : "Mismo día"}
+                      {weightDeltaKg !== null
+                        ? ` · ${weightDeltaKg > 0 ? "+" : ""}${formatWeight(Math.abs(weightDeltaKg), weightUnit)}`
+                        : ""}
+                    </div>
+                  )}
                 </div>
 
-                {/* Vertical Gold Divider */}
-                <div
-                  className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-amber-400 shadow"
-                  style={{ left: `${sliderPct}%` }}
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={sliderPct}
+                  onChange={(e) => setSliderPct(Number(e.target.value))}
+                  aria-label="Deslizar comparación antes y después"
+                  className="w-full accent-[#E6C76B]"
                 />
-
-                {/* Corner labels */}
-                <div className="absolute left-2.5 top-2.5 rounded-lg bg-zinc-950/80 px-2 py-1 text-[10px] font-bold text-white backdrop-blur-sm">
-                  ANTES · {beforePhoto.taken_at}
-                  {beforePhoto.weight_kg != null
-                    ? ` · ${formatWeight(beforePhoto.weight_kg, weightUnit)}`
-                    : ""}
-                </div>
-                <div className="absolute right-2.5 top-2.5 rounded-lg bg-emerald-500/90 px-2 py-1 text-[10px] font-bold text-white backdrop-blur-sm">
-                  DESPUÉS · {afterPhoto.taken_at}
-                  {afterPhoto.weight_kg != null
-                    ? ` · ${formatWeight(afterPhoto.weight_kg, weightUnit)}`
-                    : ""}
-                </div>
               </div>
-
-              <input
-                type="range"
-                min={0}
-                max={100}
-                value={sliderPct}
-                onChange={(e) => setSliderPct(Number(e.target.value))}
-                className="w-full accent-amber-400"
-              />
-            </div>
-          )}
+            );
+          })()}
 
         {/* Photo Upload Form (Student only) */}
         {!readOnly && (

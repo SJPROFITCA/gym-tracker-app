@@ -3,9 +3,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import type { Profile, WeeklyRingStyle, WeightUnit } from "@/types/database";
+import type {
+  Profile,
+  UiFeatures,
+  WeeklyRingStyle,
+  WeightUnit,
+} from "@/types/database";
+import { DEFAULT_UI_FEATURES } from "@/types/database";
 
 function normalizeProfile(raw: Profile): Profile {
+  const mergedFeatures: UiFeatures = {
+    ...DEFAULT_UI_FEATURES,
+    ...(raw.ui_features || {}),
+  };
   return {
     ...raw,
     weight_unit: raw.weight_unit || "kg",
@@ -14,6 +24,7 @@ function normalizeProfile(raw: Profile): Profile {
     weekly_goal_cardio: raw.weekly_goal_cardio ?? 3,
     weekly_goal_abs: raw.weekly_goal_abs ?? 2,
     weekly_ring_style: (raw.weekly_ring_style as WeeklyRingStyle) || "rings",
+    ui_features: mergedFeatures,
   };
 }
 
@@ -136,6 +147,24 @@ export function useProfile(options?: { requireAuth?: boolean }) {
     [profile]
   );
 
+  const updateUiFeatures = useCallback(
+    async (patch: Partial<UiFeatures>) => {
+      if (!profile) return;
+      const next: UiFeatures = {
+        ...DEFAULT_UI_FEATURES,
+        ...(profile.ui_features || {}),
+        ...patch,
+      };
+      setProfile((prev) => (prev ? { ...prev, ui_features: next } : prev));
+      const supabase = createClient();
+      await supabase
+        .from("profiles")
+        .update({ ui_features: next })
+        .eq("id", profile.id);
+    },
+    [profile]
+  );
+
   const signOut = useCallback(async () => {
     const supabase = createClient();
     await supabase.auth.signOut();
@@ -150,6 +179,7 @@ export function useProfile(options?: { requireAuth?: boolean }) {
     updateWeightUnit,
     updateWeeklyPreferences,
     updatePersonalGoal,
+    updateUiFeatures,
     signOut,
   };
 }

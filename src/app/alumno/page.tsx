@@ -77,14 +77,17 @@ import { StudentOnboardingModal } from "@/components/student/StudentOnboardingMo
 import { SoloRoutineBuilder } from "@/components/student/SoloRoutineBuilder";
 import { WeeklyProgressCircles } from "@/components/WeeklyProgressCircles";
 import { ProgresoProOverview } from "@/components/progress/ProgresoProOverview";
-import type {
-  BlockExercise,
-  ExerciseCatalogItem,
-  HealthMetric,
-  MuscleGroup,
-  Routine,
-  RoutineBlock,
-  WorkoutLog,
+import { MiniDayBodyMap } from "@/components/MiniBodySilhouette";
+import {
+  DEFAULT_UI_FEATURES,
+  type BlockExercise,
+  type ExerciseCatalogItem,
+  type HealthMetric,
+  type MuscleGroup,
+  type Routine,
+  type RoutineBlock,
+  type UiFeatures,
+  type WorkoutLog,
 } from "@/types/database";
 
 interface BlockWithExercises extends RoutineBlock {
@@ -121,6 +124,7 @@ export default function StudentGymPage() {
     updateWeightUnit,
     updateWeeklyPreferences,
     updatePersonalGoal,
+    updateUiFeatures,
     signOut,
   } = useProfile();
 
@@ -1018,11 +1022,17 @@ export default function StudentGymPage() {
       ? getPaymentStatus(profile.payment_next_due_date, profile.payment_due_day)
       : null;
 
+  const uiFeatures: UiFeatures = {
+    ...DEFAULT_UI_FEATURES,
+    ...(profile.ui_features || {}),
+  };
+
   return (
     <AppShell
       profile={profile}
       onSignOut={signOut}
       onChangeUnit={updateWeightUnit}
+      onUpdateUiFeatures={updateUiFeatures}
       onEditOnboarding={() => setEditOnboardingOpen(true)}
     >
       <div className="space-y-4 pb-16">
@@ -1179,6 +1189,7 @@ export default function StudentGymPage() {
             routines={routines}
             catalog={catalog}
             initialSex={profile.sex === "femenino" ? "female" : "male"}
+            showVisualMusclePicker={uiFeatures.visual_muscle_picker}
             onUpdated={loadData}
             onPreviewExercise={(ex) => setPreviewExercise(ex)}
           />
@@ -1196,6 +1207,8 @@ export default function StudentGymPage() {
               personalGoalDate={profile.personal_goal_date}
               personalGoalStartDate={profile.personal_goal_start_date}
               personalGoalTargetWeightKg={profile.personal_goal_target_weight_kg}
+              enableBodyMap3Modes={uiFeatures.body_map_3modes}
+              enableStrengthMetricsPro={uiFeatures.strength_metrics_pro}
               onSavePersonalGoal={updatePersonalGoal}
             />
             <StudentAnalyticsPanel
@@ -1206,6 +1219,7 @@ export default function StudentGymPage() {
               catalog={catalog}
               canEditBodyProgress
               historyWindowDays={isLimitedTo10Days ? 10 : null}
+              showPhotoCompareSlider={uiFeatures.photo_compare_slider}
             />
           </div>
         ) : activeTab === "health" ? (
@@ -1278,6 +1292,20 @@ export default function StudentGymPage() {
               {routines.map((r) => {
                 const meta = SESSION_TYPE_META[r.session_type];
                 const isSelected = activeRoutine?.id === r.id;
+                const dayMuscles: MuscleGroup[] = uiFeatures.body_map_3modes
+                  ? Array.from(
+                      new Set(
+                        r.routine_blocks
+                          .flatMap((b) => b.block_exercises)
+                          .map(
+                            (ex) =>
+                              (ex.exercise?.muscle_group ||
+                                ex.muscle_group) as MuscleGroup | null
+                          )
+                          .filter((m): m is MuscleGroup => Boolean(m))
+                      )
+                    )
+                  : [];
                 return (
                   <button
                     key={r.id}
@@ -1302,23 +1330,33 @@ export default function StudentGymPage() {
                         : "border-[#24272E] bg-[#131519]/65 opacity-75 hover:opacity-100"
                     }`}
                   >
-                    <p
-                      className={`text-[9px] font-bold uppercase tracking-widest ${
-                        isSelected ? "text-[#E6C76B]" : "text-[#A2A8B4]"
-                      }`}
-                    >
-                      {isSelected ? "Sesión activa" : `Día ${r.day_number || 1}`}
-                    </p>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      <span className="text-xs font-bold text-[#F4F2ED]">
-                        Día {r.day_number || 1}: {r.title}
-                      </span>
+                    <div className="flex items-center gap-2.5">
+                      {uiFeatures.body_map_3modes && dayMuscles.length > 0 && (
+                        <MiniDayBodyMap
+                          muscles={dayMuscles}
+                          active={isSelected}
+                        />
+                      )}
+                      <div>
+                        <p
+                          className={`text-[9px] font-bold uppercase tracking-widest ${
+                            isSelected ? "text-[#E6C76B]" : "text-[#A2A8B4]"
+                          }`}
+                        >
+                          {isSelected ? "Sesión activa" : `Día ${r.day_number || 1}`}
+                        </p>
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <span className="text-xs font-bold text-[#F4F2ED]">
+                            Día {r.day_number || 1}: {r.title}
+                          </span>
+                        </div>
+                        <span
+                          className={`mt-1 inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${meta.badgeClass}`}
+                        >
+                          {meta.label}
+                        </span>
+                      </div>
                     </div>
-                    <span
-                      className={`mt-1 inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${meta.badgeClass}`}
-                    >
-                      {meta.label}
-                    </span>
                   </button>
                 );
               })}
@@ -1879,19 +1917,21 @@ export default function StudentGymPage() {
                           </div>
                         </div>
 
-                        {/* Action bar: Plate calc, Warm-up, History, Swap, RPE/Nota */}
+                        {/* Action bar: Plate calc (optional Pro), Warm-up, History, Swap, RPE/Nota */}
                         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setPlateCalcWeight(currentWeightDisplay)
-                              }
-                              className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1 text-zinc-300 hover:text-white"
-                            >
-                              <Disc3 className="h-3.5 w-3.5 text-emerald-400" />
-                              <span>Discos</span>
-                            </button>
+                            {uiFeatures.plate_calculator && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPlateCalcWeight(currentWeightDisplay)
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#E6C76B]/35 bg-[#E6C76B]/10 px-2.5 py-1 text-[#E6C76B] hover:bg-[#E6C76B]/20"
+                              >
+                                <Disc3 className="h-3.5 w-3.5 text-[#E6C76B]" />
+                                <span>Discos</span>
+                              </button>
+                            )}
 
                             <button
                               type="button"

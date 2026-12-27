@@ -43,6 +43,22 @@ export type HealthMetricSource =
   | "healthkit_ios"
   | "manual";
 
+export interface UiFeatures {
+  body_map_3modes: boolean;
+  plate_calculator: boolean;
+  photo_compare_slider: boolean;
+  visual_muscle_picker: boolean;
+  strength_metrics_pro: boolean;
+}
+
+export const DEFAULT_UI_FEATURES: UiFeatures = {
+  body_map_3modes: false,
+  plate_calculator: false,
+  photo_compare_slider: false,
+  visual_muscle_picker: false,
+  strength_metrics_pro: false,
+};
+
 export interface Profile {
   id: string;
   email: string | null;
@@ -70,6 +86,7 @@ export interface Profile {
   personal_goal_date: string | null;
   personal_goal_start_date: string | null;
   personal_goal_target_weight_kg: number | null;
+  ui_features?: Partial<UiFeatures> | null;
   created_at: string;
   updated_at: string;
 }

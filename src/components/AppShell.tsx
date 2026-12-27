@@ -9,18 +9,57 @@ import {
   LogOut,
   Settings,
   Shield,
+  SlidersHorizontal,
   UserCheck,
   UserCog,
   Users,
   X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import type { Profile, WeightUnit } from "@/types/database";
+import {
+  DEFAULT_UI_FEATURES,
+  type Profile,
+  type UiFeatures,
+  type WeightUnit,
+} from "@/types/database";
+
+const OPTIONAL_FEATURE_ITEMS: {
+  key: keyof UiFeatures;
+  title: string;
+  desc: string;
+}[] = [
+  {
+    key: "body_map_3modes",
+    title: "Mapa corporal 3 modos + mini mapa por Día",
+    desc: "Volumen, recuperación, sin entrenar y silueta en cada Día",
+  },
+  {
+    key: "plate_calculator",
+    title: "Calculadora de discos en barra",
+    desc: "Muestra qué discos cargar en cada lado (kg / lb)",
+  },
+  {
+    key: "photo_compare_slider",
+    title: "Comparador Antes / Después en fotos",
+    desc: "Cortinilla deslizable para comparar tu progreso físico",
+  },
+  {
+    key: "visual_muscle_picker",
+    title: "Buscador visual tocando el músculo",
+    desc: "Toca la silueta del cuerpo para filtrar ejercicios 3D",
+  },
+  {
+    key: "strength_metrics_pro",
+    title: "Fuerza % peso corporal y toneladas totales",
+    desc: "Múltiplo de tu peso en top lifts y volumen histórico",
+  },
+];
 
 interface AppShellProps {
   profile: Profile;
   onSignOut: () => void;
   onChangeUnit?: (unit: WeightUnit) => void;
+  onUpdateUiFeatures?: (patch: Partial<UiFeatures>) => void;
   onEditOnboarding?: () => void;
   children: React.ReactNode;
 }
@@ -29,9 +68,17 @@ export function AppShell({
   profile,
   onSignOut,
   onChangeUnit,
+  onUpdateUiFeatures,
   onEditOnboarding,
   children,
 }: AppShellProps) {
+  const activeUiFeatures: UiFeatures = {
+    ...DEFAULT_UI_FEATURES,
+    ...(profile.ui_features || {}),
+  };
+  const enabledFeaturesCount = OPTIONAL_FEATURE_ITEMS.filter(
+    (f) => activeUiFeatures[f.key]
+  ).length;
   const pathname = usePathname();
   const isTrainer = profile.role === "entrenador";
   const isAdmin = profile.role === "admin";
@@ -252,6 +299,91 @@ export function AppShell({
                       <p className="mt-0.5 text-[10px] text-zinc-400">{desc}</p>
                     </button>
                   ))}
+                </div>
+              </div>
+            )}
+
+            {onUpdateUiFeatures && (
+              <div className="space-y-2.5 border-t border-zinc-800 pt-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-[#E6C76B]" />
+                    <p className="text-xs font-semibold text-zinc-200">
+                      Vistas opcionales
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                        enabledFeaturesCount === 0
+                          ? "border-zinc-700 bg-zinc-900 text-zinc-400"
+                          : "border-[#E6C76B]/50 bg-[#E6C76B]/15 text-[#E6C76B]"
+                      }`}
+                    >
+                      {enabledFeaturesCount === 0
+                        ? "Modo Básico"
+                        : `${enabledFeaturesCount}/5 activas`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const turnAllOn = enabledFeaturesCount < 5;
+                        onUpdateUiFeatures({
+                          body_map_3modes: turnAllOn,
+                          plate_calculator: turnAllOn,
+                          photo_compare_slider: turnAllOn,
+                          visual_muscle_picker: turnAllOn,
+                          strength_metrics_pro: turnAllOn,
+                        });
+                      }}
+                      className="text-[10px] font-semibold text-[#E6C76B] hover:underline"
+                    >
+                      {enabledFeaturesCount < 5 ? "Activar todas" : "Solo básico"}
+                    </button>
+                  </div>
+                </div>
+                <p className="text-[11px] text-zinc-400 leading-snug">
+                  Marca con visto bueno lo que quieras ver; si lo dejas sin marcar,
+                  la app queda en <strong>Modo Básico</strong> limpio.
+                </p>
+                <div className="space-y-1.5">
+                  {OPTIONAL_FEATURE_ITEMS.map((item) => {
+                    const checked = activeUiFeatures[item.key];
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        role="checkbox"
+                        aria-checked={checked}
+                        onClick={() =>
+                          onUpdateUiFeatures({ [item.key]: !checked })
+                        }
+                        className={`flex w-full items-center gap-3 rounded-2xl border px-3 py-2.5 text-left transition ${
+                          checked
+                            ? "border-[#E6C76B]/60 bg-[#E6C76B]/10"
+                            : "border-zinc-800/90 bg-zinc-900/70 hover:border-zinc-700"
+                        }`}
+                      >
+                        <span
+                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${
+                            checked
+                              ? "border-[#E6C76B] bg-[#E6C76B] text-[#0B0C0E]"
+                              : "border-zinc-600 bg-zinc-950 text-transparent"
+                          }`}
+                        >
+                          <Check className="h-3.5 w-3.5 stroke-[3]" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-[#F4F2ED] leading-tight">
+                            {item.title}
+                          </p>
+                          <p className="mt-0.5 text-[10px] text-zinc-400 leading-tight">
+                            {item.desc}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
