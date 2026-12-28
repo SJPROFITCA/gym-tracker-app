@@ -533,6 +533,8 @@ export function ExercisePickerModal({
                           imageEndUrl={item.image_end_url}
                           gifUrl={item.gif_url}
                           model3dId={item.model_3d_id}
+                          model3dMuscles={item.model_3d_muscles}
+                          initialSex={initialSex}
                           compact
                         />
                       </button>

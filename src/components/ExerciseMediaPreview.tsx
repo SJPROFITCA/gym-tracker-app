@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Box, Film, Gauge, Image as ImageIcon, Pause, Play } from "lucide-react";
+import { Film, Gauge, Image as ImageIcon, Pause, Play } from "lucide-react";
 import {
   TalktoFit3DPlayer,
   type TalktoFitMistakeItem,
   type TalktoFitMuscleItem,
 } from "@/components/TalktoFit3DPlayer";
+import { TalktoFit3DThumb } from "@/components/TalktoFit3DThumb";
 
 interface ExerciseMediaPreviewProps {
   name: string;
@@ -67,18 +68,15 @@ export function ExerciseMediaPreview({
     );
   }
 
-  // Lightweight 3D badge tile in compact list rows (avoids spawning multiple WebGL contexts)
-  if (compact && has3D && !imageStartUrl && !gifUrl) {
+  // Shared single-context WebGL 3D thumbnail in compact list rows (real visual preview!)
+  if (compact && has3D && model3dId && !imageStartUrl && !gifUrl) {
     return (
-      <div
-        className="relative flex h-12 w-12 shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border border-[#2A2D36] bg-[radial-gradient(circle_at_50%_30%,#23191b_0%,#0B0C0E_82%)] text-[#F4F2ED] transition hover:border-[#ff5a4e]/60"
-        title={`Ver ${name} en 3D`}
-      >
-        <Box className="h-4 w-4 text-[#ff5a4e]" />
-        <span className="mt-0.5 text-[9px] font-extrabold tracking-widest text-[#E6C76B]">
-          3D
-        </span>
-      </div>
+      <TalktoFit3DThumb
+        clipId={model3dId}
+        sex={initialSex}
+        muscles={model3dMuscles}
+        alt={name}
+      />
     );
   }
 

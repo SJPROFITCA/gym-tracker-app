@@ -22,6 +22,7 @@ export interface PlayerOptions {
   /** Colour of the working muscles. */
   accent?: THREE.ColorRepresentation
   background?: THREE.ColorRepresentation | null
+  preserveDrawingBuffer?: boolean
   onFrame?: (frame: number) => void
   /** A click on the body: 1 is the first muscle, 0 is none. */
   onMuscle?: (muscle: number) => void
@@ -87,7 +88,12 @@ export class ExercisePlayer {
     private readonly options: PlayerOptions,
   ) {
     this.library = new Library(options.data.replace(/\/$/, ''))
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true })
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: true,
+      preserveDrawingBuffer: Boolean(options.preserveDrawingBuffer),
+    })
     this.renderer.setPixelRatio(Math.min(2, devicePixelRatio))
     this.setColors(options.accent ?? 0xff5a4e, options.background ?? null)
     this.scene.add(new THREE.HemisphereLight(0xffffff, 0xb9c3cf, 1.5))
@@ -254,6 +260,35 @@ export class ExercisePlayer {
     this.scene.background = background === null ? null : new THREE.Color(background)
     this.repaint()
     this.wake()
+  }
+
+  /** Capture a crisp static miniature of the currently loaded exercise (mid-rep pose). */
+  snapshot(width = 160, height = 160, frameRatio = 0.42): string | null {
+    if (!this.loaded) return null
+    this.running = false
+    cancelAnimationFrame(this.raf)
+    this.raf = 0
+    this.renderer.setPixelRatio(1)
+    this.renderer.setSize(width, height, false)
+    this.camera.aspect = width / height
+    this.camera.updateProjectionMatrix()
+    const header = this.loaded.skin.clip.header
+    this.home = this.view(header.camera)
+    this.move = null
+    this.look(this.home)
+    if (this.frames > 1) {
+      this.clock = Math.floor(this.frames * frameRatio) % this.frames
+    }
+    this.draw()
+    this.repaint()
+    this.renderer.render(this.scene, this.camera)
+    try {
+      const webp = this.canvas.toDataURL('image/webp', 0.82)
+      if (webp.startsWith('data:image/webp')) return webp
+      return this.canvas.toDataURL('image/png')
+    } catch {
+      return null
+    }
   }
 
   dispose() {

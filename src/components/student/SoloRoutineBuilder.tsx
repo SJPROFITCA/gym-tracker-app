@@ -438,6 +438,8 @@ export function SoloRoutineBuilder({
                                   imageEndUrl={ex.exercise.image_end_url}
                                   gifUrl={ex.exercise.gif_url}
                                   model3dId={ex.exercise.model_3d_id}
+                                  model3dMuscles={ex.exercise.model_3d_muscles}
+                                  initialSex={initialSex}
                                   compact
                                 />
                               </button>

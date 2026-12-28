@@ -221,15 +221,10 @@ export function AppShell({
                 setPwMsg(null);
                 setSettingsOpen(true);
               }}
-              title="Configuración (Unidades, Perfil y Clave)"
-              className="inline-flex items-center gap-1 rounded-full border border-[#2E323B] bg-[#131519] px-2.5 py-1.5 text-xs font-semibold text-[#F4F2ED] hover:border-[#E6C76B]/50 transition"
+              title="Configuración (Opciones, Perfil y Clave)"
+              className="inline-flex items-center justify-center rounded-full border border-[#2E323B] bg-[#131519] p-2 text-xs font-semibold text-[#F4F2ED] hover:border-[#E6C76B]/50 transition"
             >
               <Settings className="h-3.5 w-3.5 text-[#E6C76B]" />
-              {onChangeUnit && (
-                <span className="uppercase text-[#E6C76B]">
-                  {profile.weight_unit}
-                </span>
-              )}
             </button>
 
             <button
@@ -275,9 +270,14 @@ export function AppShell({
 
             {onChangeUnit && (
               <div className="space-y-2">
-                <p className="text-xs font-semibold text-zinc-300">
-                  Unidad de peso preferida
-                </p>
+                <div>
+                  <p className="text-xs font-semibold text-zinc-300">
+                    Unidad en gráficos de Progreso y Salud
+                  </p>
+                  <p className="text-[11px] text-zinc-500">
+                    En cada ejercicio de Modo Gym eliges kg o lb según la máquina.
+                  </p>
+                </div>
                 <div className="grid grid-cols-2 gap-2.5">
                   {(
                     [

@@ -197,6 +197,7 @@ export interface BlockExercise {
   order_index: number;
   target_reps: number;
   suggested_weight_kg: number | null;
+  weight_unit?: WeightUnit | null;
   notes: string | null;
   created_at: string;
   exercise?: ExerciseCatalogItem | null;

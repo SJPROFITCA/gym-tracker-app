@@ -88,6 +88,7 @@ import {
   type Routine,
   type RoutineBlock,
   type UiFeatures,
+  type WeightUnit,
   type WorkoutLog,
 } from "@/types/database";
 
@@ -164,6 +165,9 @@ export default function StudentGymPage() {
 
   // Live exercise inputs (stored internally in kg for seamless kg <-> lb switching)
   const [weightsKg, setWeightsKg] = useState<Record<string, number>>({});
+  const [exerciseUnits, setExerciseUnits] = useState<Record<string, WeightUnit>>(
+    {}
+  );
   const [reps, setReps] = useState<Record<string, number>>({});
   const [rpeByEx, setRpeByEx] = useState<Record<string, number | null>>({});
   const [noteByEx, setNoteByEx] = useState<Record<string, string>>({});
@@ -183,10 +187,14 @@ export default function StudentGymPage() {
   const [swapTargetEx, setSwapTargetEx] = useState<BlockExercise | null>(null);
 
   // Plate calculator, Warm-up calculator & Inline Exercise History modals
-  const [plateCalcWeight, setPlateCalcWeight] = useState<number | null>(null);
+  const [plateCalcTarget, setPlateCalcTarget] = useState<{
+    weight: number;
+    unit: WeightUnit;
+  } | null>(null);
   const [warmupTarget, setWarmupTarget] = useState<{
     name: string;
     weightDisplay: number;
+    unit: WeightUnit;
   } | null>(null);
   const [historyExerciseName, setHistoryExerciseName] = useState<string | null>(
     null
@@ -336,6 +344,7 @@ export default function StudentGymPage() {
       setHealthMetrics((healthData as HealthMetric[]) || []);
 
       const initialWeights: Record<string, number> = {};
+      const initialUnits: Record<string, WeightUnit> = {};
       const initialReps: Record<string, number> = {};
       const latestByExIdOrName = new Map<string, number>();
       for (const l of ((logsData as WorkoutLog[]) || []).filter((x) => x.completed)) {
@@ -362,12 +371,17 @@ export default function StudentGymPage() {
               last?.last_weight_kg ??
               ex.suggested_weight_kg ??
               0;
+            initialUnits[ex.id] =
+              ex.weight_unit === "lb" || ex.weight_unit === "kg"
+                ? ex.weight_unit
+                : profile.weight_unit || "kg";
             initialReps[ex.id] = clampTargetReps(ex.target_reps);
           }
         }
       }
 
       setWeightsKg((prev) => ({ ...initialWeights, ...prev }));
+      setExerciseUnits((prev) => ({ ...initialUnits, ...prev }));
       setReps((prev) => ({ ...initialReps, ...prev }));
       setSelectedRoutineId((prev) => prev || normalized[0]?.id || "");
     } finally {
@@ -514,23 +528,45 @@ export default function StudentGymPage() {
     return count;
   }
 
-  function adjustDisplayWeight(exerciseId: string, deltaDisplay: number) {
+  function adjustDisplayWeight(
+    exerciseId: string,
+    deltaDisplay: number,
+    targetUnit: WeightUnit
+  ) {
     setWeightsKg((prev) => {
-      const currentDisplay = kgToDisplay(prev[exerciseId] || 0, unit);
+      const currentDisplay = kgToDisplay(prev[exerciseId] || 0, targetUnit);
       const nextDisplay = Math.max(0, currentDisplay + deltaDisplay);
       return {
         ...prev,
-        [exerciseId]: displayToKg(nextDisplay, unit),
+        [exerciseId]: displayToKg(nextDisplay, targetUnit),
       };
     });
   }
 
-  function setDisplayWeight(exerciseId: string, displayVal: number) {
+  function setDisplayWeight(
+    exerciseId: string,
+    displayVal: number,
+    targetUnit: WeightUnit
+  ) {
     const safe = Math.max(0, Number(displayVal) || 0);
     setWeightsKg((prev) => ({
       ...prev,
-      [exerciseId]: displayToKg(safe, unit),
+      [exerciseId]: displayToKg(safe, targetUnit),
     }));
+  }
+
+  async function toggleExerciseUnit(exId: string, currentUnit: WeightUnit) {
+    const nextUnit: WeightUnit = currentUnit === "kg" ? "lb" : "kg";
+    setExerciseUnits((prev) => ({ ...prev, [exId]: nextUnit }));
+    try {
+      const supabase = createClient();
+      await supabase.rpc("set_block_exercise_unit", {
+        p_block_exercise_id: exId,
+        p_unit: nextUnit,
+      });
+    } catch {
+      // Keep local choice even when offline
+    }
   }
 
   async function saveExerciseSet(
@@ -709,6 +745,35 @@ export default function StudentGymPage() {
         setRoundToast(null);
       }, 1100);
     } else {
+      const hasPendingCardio = Boolean(
+        activeRoutine.finisher_cardio && !cardioDone
+      );
+      const hasPendingAbs = Boolean(
+        activeRoutine.finisher_abs &&
+          activeRoutine.finisher_abs.exercises.length > 0 &&
+          activeRoutine.finisher_abs.exercises.some(
+            (ae) => !completedAbsMap[ae.id]
+          )
+      );
+
+      if (hasPendingCardio || hasPendingAbs) {
+        const pendingLabel =
+          hasPendingCardio && hasPendingAbs
+            ? "tus Abdominales y Cardio"
+            : hasPendingCardio
+              ? "tu Cardio"
+              : "tus Abdominales";
+        setRoundToast(
+          `¡Circuitos completados! Falta confirmar ${pendingLabel} abajo (o toca Finalizar si los saltas hoy).`
+        );
+        setTimeout(() => {
+          document
+            .getElementById("cierre-opcional")
+            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 450);
+        return;
+      }
+
       setRoundToast(null);
       setShowSummary(true);
     }
@@ -933,7 +998,36 @@ export default function StudentGymPage() {
               : `Abdominales final · ${absEx.target_value} reps`,
         });
       }
-      setCompletedAbsMap((prev) => ({ ...prev, [absEx.id]: true }));
+      setCompletedAbsMap((prev) => {
+        const nextMap = { ...prev, [absEx.id]: true };
+        const allBlocksDone = Boolean(
+          activeRoutine &&
+            activeRoutine.routine_blocks.length > 0 &&
+            activeRoutine.routine_blocks.every((b) => {
+              for (let r = 1; r <= b.rounds; r++) {
+                if (
+                  !b.block_exercises.every((item) =>
+                    Boolean(completedSets[setKey(b.id, r, item.id)])
+                  )
+                ) {
+                  return false;
+                }
+              }
+              return true;
+            })
+        );
+        const allAbsDoneNow = Boolean(
+          activeRoutine?.finisher_abs?.exercises.every((ae) => nextMap[ae.id])
+        );
+        const cardioPending = Boolean(
+          activeRoutine?.finisher_cardio && !cardioDone
+        );
+        if (allBlocksDone && allAbsDoneNow && !cardioPending) {
+          setRoundToast(null);
+          setTimeout(() => setShowSummary(true), 650);
+        }
+        return nextMap;
+      });
     } finally {
       setSavingAbsId(null);
     }
@@ -953,6 +1047,32 @@ export default function StudentGymPage() {
         notes: `${mins} min · ${CARDIO_INTENSITY_META[c.intensity].label}${c.notes ? ` · ${c.notes}` : ""}`,
       });
       setCardioDone(true);
+
+      const allBlocksDone =
+        activeRoutine.routine_blocks.length > 0 &&
+        activeRoutine.routine_blocks.every((b) => {
+          for (let r = 1; r <= b.rounds; r++) {
+            if (
+              !b.block_exercises.every((item) =>
+                Boolean(completedSets[setKey(b.id, r, item.id)])
+              )
+            ) {
+              return false;
+            }
+          }
+          return true;
+        });
+      const absPending = Boolean(
+        activeRoutine.finisher_abs &&
+          activeRoutine.finisher_abs.exercises.length > 0 &&
+          activeRoutine.finisher_abs.exercises.some(
+            (ae) => !completedAbsMap[ae.id]
+          )
+      );
+      if (allBlocksDone && !absPending) {
+        setRoundToast(null);
+        setTimeout(() => setShowSummary(true), 700);
+      }
     } finally {
       setSavingCardio(false);
     }
@@ -1634,9 +1754,15 @@ export default function StudentGymPage() {
                       displayName,
                       swapped ? undefined : ex.id
                     );
+                    const exUnit: WeightUnit =
+                      exerciseUnits[ex.id] ??
+                      (ex.weight_unit === "lb" || ex.weight_unit === "kg"
+                        ? ex.weight_unit
+                        : unit);
+                    const exWeightStep = getWeightStep(exUnit);
                     const currentWeightDisplay = kgToDisplay(
                       weightsKg[ex.id] ?? 0,
-                      unit
+                      exUnit
                     );
                     const currentReps = reps[ex.id] ?? ex.target_reps;
                     const extrasOpen = openExtrasExId === ex.id;
@@ -1647,7 +1773,7 @@ export default function StudentGymPage() {
                           logs,
                           displayName,
                           ex.target_reps,
-                          unit
+                          exUnit
                         )
                       : null;
 
@@ -1745,7 +1871,7 @@ export default function StudentGymPage() {
                                 <span className="text-zinc-400">
                                   Última:{" "}
                                   <strong className="text-zinc-200">
-                                    {formatWeight(lastWeightForActive, unit)}
+                                    {formatWeight(lastWeightForActive, exUnit)}
                                   </strong>
                                 </span>
                               ) : !swapped && ex.suggested_weight_kg != null ? (
@@ -1754,7 +1880,7 @@ export default function StudentGymPage() {
                                   <strong className="text-zinc-200">
                                     {formatWeight(
                                       ex.suggested_weight_kg,
-                                      unit
+                                      exUnit
                                     )}
                                   </strong>
                                 </span>
@@ -1775,7 +1901,8 @@ export default function StudentGymPage() {
                                     onClick={() =>
                                       setDisplayWeight(
                                         ex.id,
-                                        overloadTip.suggestedDisplay
+                                        overloadTip.suggestedDisplay,
+                                        exUnit
                                       )
                                     }
                                     title={overloadTip.reason}
@@ -1784,7 +1911,7 @@ export default function StudentGymPage() {
                                     <Zap className="h-3 w-3" />
                                     <span>
                                       Sugerencia: subir a{" "}
-                                      {overloadTip.suggestedDisplay} {unit}
+                                      {overloadTip.suggestedDisplay} {exUnit}
                                     </span>
                                   </button>
                                 ) : (
@@ -1838,43 +1965,57 @@ export default function StudentGymPage() {
                           </div>
                         </div>
 
-                        {/* Middle row: Weight + Reps (8–20) */}
+                        {/* Middle row: Weight (per-exercise kg/lb) + Reps (8–20) */}
                         <div className="mt-3.5 grid grid-cols-12 gap-2">
                           <div className="col-span-7 flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-950 p-1.5">
                             <button
                               type="button"
                               disabled={isDone}
                               onClick={() =>
-                                adjustDisplayWeight(ex.id, -weightStep)
+                                adjustDisplayWeight(
+                                  ex.id,
+                                  -exWeightStep,
+                                  exUnit
+                                )
                               }
                               className="flex h-10 w-9 items-center justify-center rounded-xl bg-zinc-900 text-zinc-200 hover:bg-zinc-800 disabled:opacity-40"
                             >
                               <Minus className="h-4 w-4" />
                             </button>
-                            <div className="flex items-baseline gap-1">
+                            <div className="flex items-center gap-1">
                               <input
                                 type="number"
                                 min={0}
-                                step={unit === "lb" ? 5 : 0.5}
+                                step={exUnit === "lb" ? 5 : 0.5}
                                 disabled={isDone}
                                 value={currentWeightDisplay}
                                 onChange={(e) =>
                                   setDisplayWeight(
                                     ex.id,
-                                    Number(e.target.value)
+                                    Number(e.target.value),
+                                    exUnit
                                   )
                                 }
                                 className="w-14 bg-transparent text-center text-lg font-black text-white outline-none tabular-nums"
                               />
-                              <span className="text-[11px] font-semibold text-zinc-500">
-                                {unit}
-                              </span>
+                              <button
+                                type="button"
+                                onClick={() => toggleExerciseUnit(ex.id, exUnit)}
+                                title="Cambiar unidad de este ejercicio (kg / lb)"
+                                className="rounded-lg border border-[#E6C76B]/45 bg-[#E6C76B]/12 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#E6C76B] hover:bg-[#E6C76B]/25 transition"
+                              >
+                                {exUnit}
+                              </button>
                             </div>
                             <button
                               type="button"
                               disabled={isDone}
                               onClick={() =>
-                                adjustDisplayWeight(ex.id, weightStep)
+                                adjustDisplayWeight(
+                                  ex.id,
+                                  exWeightStep,
+                                  exUnit
+                                )
                               }
                               className="flex h-10 w-9 items-center justify-center rounded-xl bg-zinc-900 text-zinc-200 hover:bg-zinc-800 disabled:opacity-40"
                             >
@@ -1956,7 +2097,10 @@ export default function StudentGymPage() {
                               <button
                                 type="button"
                                 onClick={() =>
-                                  setPlateCalcWeight(currentWeightDisplay)
+                                  setPlateCalcTarget({
+                                    weight: currentWeightDisplay,
+                                    unit: exUnit,
+                                  })
                                 }
                                 className="inline-flex items-center gap-1 rounded-lg border border-[#E6C76B]/35 bg-[#E6C76B]/10 px-2.5 py-1 text-[#E6C76B] hover:bg-[#E6C76B]/20"
                               >
@@ -1971,6 +2115,7 @@ export default function StudentGymPage() {
                                 setWarmupTarget({
                                   name: displayName,
                                   weightDisplay: currentWeightDisplay,
+                                  unit: exUnit,
                                 })
                               }
                               className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 transition ${
@@ -2406,6 +2551,23 @@ export default function StudentGymPage() {
                       </div>
                     </div>
                   )}
+
+                  {/* Explicit Finish Workout button after optional Abs / Cardio */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRoundToast(null);
+                      setShowSummary(true);
+                    }}
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl border border-[#E6C76B]/55 bg-[#E6C76B]/14 py-3 text-xs font-bold text-[#E6C76B] hover:bg-[#E6C76B] hover:text-[#0B0C0E] transition"
+                  >
+                    <Flag className="h-4 w-4" />
+                    <span>
+                      {cardioDone
+                        ? "Finalizar entrenamiento y ver resumen ✓"
+                        : "Finalizar entrenamiento (o saltar cierre opcional)"}
+                    </span>
+                  </button>
                 </section>
               )}
           </div>
@@ -2592,6 +2754,8 @@ export default function StudentGymPage() {
                     imageEndUrl={variant.exercise.image_end_url}
                     gifUrl={variant.exercise.gif_url}
                     model3dId={variant.exercise.model_3d_id}
+                    model3dMuscles={variant.exercise.model_3d_muscles}
+                    initialSex={profile.sex === "femenino" ? "female" : "male"}
                     compact
                   />
                   <div className="min-w-0 flex-1">
@@ -2628,12 +2792,12 @@ export default function StudentGymPage() {
       )}
 
       {/* Plate Calculator Modal */}
-      {plateCalcWeight !== null && (
+      {plateCalcTarget !== null && (
         <PlateCalculatorModal
-          open={plateCalcWeight !== null}
-          initialWeight={plateCalcWeight}
-          unit={unit}
-          onClose={() => setPlateCalcWeight(null)}
+          open={plateCalcTarget !== null}
+          initialWeight={plateCalcTarget.weight}
+          unit={plateCalcTarget.unit}
+          onClose={() => setPlateCalcTarget(null)}
         />
       )}
 
@@ -2643,7 +2807,7 @@ export default function StudentGymPage() {
           open={Boolean(warmupTarget)}
           exerciseName={warmupTarget.name}
           workingWeightDisplay={warmupTarget.weightDisplay}
-          unit={unit}
+          unit={warmupTarget.unit}
           onClose={() => setWarmupTarget(null)}
         />
       )}

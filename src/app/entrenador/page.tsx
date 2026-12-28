@@ -80,6 +80,7 @@ import {
   type RoutineCardioFinisher,
   type SessionType,
   type UiFeatures,
+  type WeightUnit,
   type WorkoutLog,
 } from "@/types/database";
 
@@ -970,7 +971,7 @@ export default function TrainerDashboardPage() {
     patch: Partial<
       Pick<
         BlockExercise,
-        "target_reps" | "suggested_weight_kg" | "notes" | "exercise_id" | "exercise_name" | "muscle_group"
+        "target_reps" | "suggested_weight_kg" | "weight_unit" | "notes" | "exercise_id" | "exercise_name" | "muscle_group"
       >
     >
   ) {
@@ -2372,14 +2373,22 @@ export default function TrainerDashboardPage() {
                             {/* Exercises */}
                             <div className="space-y-2">
                               {block.block_exercises.map((ex, exIdx) => {
+                                const exUnit: WeightUnit =
+                                  ex.weight_unit === "lb" ||
+                                  ex.weight_unit === "kg"
+                                    ? ex.weight_unit
+                                    : unit;
                                 const suggestedDisplay =
                                   ex.suggested_weight_kg != null
-                                    ? kgToDisplay(ex.suggested_weight_kg, unit)
+                                    ? kgToDisplay(
+                                        ex.suggested_weight_kg,
+                                        exUnit
+                                      )
                                     : "";
 
                                 return (
                                   <div
-                                    key={`${ex.id}-${ex.target_reps}-${unit}`}
+                                    key={`${ex.id}-${ex.target_reps}-${exUnit}`}
                                     className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-2.5 space-y-2"
                                   >
                                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2403,6 +2412,15 @@ export default function TrainerDashboardPage() {
                                               }
                                               gifUrl={ex.exercise.gif_url}
                                               model3dId={ex.exercise.model_3d_id}
+                                              model3dMuscles={
+                                                ex.exercise.model_3d_muscles
+                                              }
+                                              initialSex={
+                                                selectedStudentObj?.sex ===
+                                                "femenino"
+                                                  ? "female"
+                                                  : "male"
+                                              }
                                               compact
                                             />
                                           </button>
@@ -2460,12 +2478,12 @@ export default function TrainerDashboardPage() {
                                       </div>
 
                                       <div className="flex items-center justify-end gap-1.5">
-                                        <label className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-400">
+                                        <div className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-400">
                                           <span>Sug:</span>
                                           <input
                                             type="number"
                                             min={0}
-                                            step={unit === "lb" ? 5 : 0.5}
+                                            step={exUnit === "lb" ? 5 : 0.5}
                                             placeholder="—"
                                             defaultValue={suggestedDisplay}
                                             onBlur={(e) => {
@@ -2475,7 +2493,7 @@ export default function TrainerDashboardPage() {
                                                   ? null
                                                   : displayToKg(
                                                       Number(raw),
-                                                      unit
+                                                      exUnit
                                                     );
                                               if (
                                                 valKg !== ex.suggested_weight_kg
@@ -2488,10 +2506,22 @@ export default function TrainerDashboardPage() {
                                                 );
                                               }
                                             }}
-                                            className="w-14 bg-transparent text-right font-semibold text-white outline-none"
+                                            className="w-12 bg-transparent text-right font-semibold text-white outline-none"
                                           />
-                                          <span>{unit}</span>
-                                        </label>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleUpdateBlockExercise(ex.id, {
+                                                weight_unit:
+                                                  exUnit === "kg" ? "lb" : "kg",
+                                              })
+                                            }
+                                            title="Cambiar unidad de este ejercicio (kg / lb)"
+                                            className="rounded-md border border-[#E6C76B]/45 bg-[#E6C76B]/12 px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-[#E6C76B] hover:bg-[#E6C76B]/25 transition"
+                                          >
+                                            {exUnit}
+                                          </button>
+                                        </div>
 
                                         <button
                                           type="button"
@@ -3385,6 +3415,10 @@ export default function TrainerDashboardPage() {
                     imageEndUrl={v.exercise.image_end_url}
                     gifUrl={v.exercise.gif_url}
                     model3dId={v.exercise.model_3d_id}
+                    model3dMuscles={v.exercise.model_3d_muscles}
+                    initialSex={
+                      selectedStudentObj?.sex === "femenino" ? "female" : "male"
+                    }
                     compact
                   />
                   <div className="min-w-0 flex-1">
@@ -3461,20 +3495,38 @@ export default function TrainerDashboardPage() {
                     return (
                       <div
                         key={ex.id}
-                        className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-2.5 text-xs space-y-1"
+                        className="flex items-center gap-2.5 rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-2.5 text-xs"
                       >
-                        <p className="text-zinc-500 line-through">
-                          {ex.exercise_name}
-                        </p>
-                        <div className="flex items-center justify-between gap-2">
-                          <p className="font-bold text-white">
-                            → {prop ? prop.name : ex.exercise_name}
+                        {prop && (
+                          <ExerciseMediaPreview
+                            name={prop.name}
+                            imageStartUrl={prop.image_start_url}
+                            imageEndUrl={prop.image_end_url}
+                            gifUrl={prop.gif_url}
+                            model3dId={prop.model_3d_id}
+                            model3dMuscles={prop.model_3d_muscles}
+                            initialSex={
+                              selectedStudentObj?.sex === "femenino"
+                                ? "female"
+                                : "male"
+                            }
+                            compact
+                          />
+                        )}
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <p className="truncate text-zinc-500 line-through">
+                            {ex.exercise_name}
                           </p>
-                          {prop && (
-                            <span className="shrink-0 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
-                              {EQUIPMENT_LABELS[prop.equipment]}
-                            </span>
-                          )}
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="truncate font-bold text-white">
+                              → {prop ? prop.name : ex.exercise_name}
+                            </p>
+                            {prop && (
+                              <span className="shrink-0 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                                {EQUIPMENT_LABELS[prop.equipment]}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
