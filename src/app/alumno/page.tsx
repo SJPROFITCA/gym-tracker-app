@@ -8,6 +8,7 @@ import {
   Check,
   CheckCheck,
   CheckCircle2,
+  ChevronDown,
   Clock,
   CloudOff,
   CloudUpload,
@@ -167,6 +168,13 @@ export default function StudentGymPage() {
   const [rpeByEx, setRpeByEx] = useState<Record<string, number | null>>({});
   const [noteByEx, setNoteByEx] = useState<Record<string, string>>({});
   const [openExtrasExId, setOpenExtrasExId] = useState<string | null>(null);
+  // Multi-open inline 3D drawers (each exercise opens/closes independently)
+  const [expanded3dMap, setExpanded3dMap] = useState<Record<string, boolean>>(
+    {}
+  );
+  function toggleInline3d(key: string) {
+    setExpanded3dMap((prev) => ({ ...prev, [key]: !prev[key] }));
+  }
 
   // Temporary exercise swaps ("Máquina ocupada") -> maps block_exercise.id -> swapped catalog item
   const [swappedExercises, setSwappedExercises] = useState<
@@ -1320,6 +1328,7 @@ export default function StudentGymPage() {
                       setSessionPRs([]);
                       setPrKeys({});
                       setSwappedExercises({});
+                      setExpanded3dMap({});
                       setSessionId(crypto.randomUUID());
                       setSessionStartedAt(Date.now());
                       setShowSummary(false);
@@ -1631,6 +1640,7 @@ export default function StudentGymPage() {
                     );
                     const currentReps = reps[ex.id] ?? ex.target_reps;
                     const extrasOpen = openExtrasExId === ex.id;
+                    const is3dOpen = Boolean(expanded3dMap[ex.id]);
                     const currentRpe = rpeByEx[ex.id] ?? null;
                     const overloadTip = !isDone
                       ? getProgressiveOverloadSuggestion(
@@ -1647,10 +1657,12 @@ export default function StudentGymPage() {
                         className={`rounded-3xl border p-4 transition ${
                           isDone
                             ? "border-emerald-500/40 bg-emerald-950/25"
-                            : "border-[#24272E] bg-[#131519]/95"
+                            : is3dOpen
+                              ? "border-[#E6C76B]/55 bg-[#131519] shadow-[0_10px_28px_rgba(0,0,0,0.45)]"
+                              : "border-[#24272E] bg-[#131519]/95"
                         }`}
                       >
-                        {/* Top row: Optional custom thumbnail + Title + ▶ 3D / GIF button + Right-side Check */}
+                        {/* Top row: Optional custom thumbnail + Title + Inline 3D toggle + Right-side Check */}
                         <div className="flex items-start gap-3">
                           {activeMedia &&
                             (!activeMedia.model_3d_id ||
@@ -1658,8 +1670,12 @@ export default function StudentGymPage() {
                               activeMedia.gif_url) && (
                               <button
                                 type="button"
-                                onClick={() => setPreviewExercise(activeMedia)}
-                                title="Ver animación del movimiento"
+                                onClick={() => toggleInline3d(ex.id)}
+                                title={
+                                  is3dOpen
+                                    ? "Ocultar animación"
+                                    : "Desplegar animación debajo"
+                                }
                                 className="shrink-0"
                               >
                                 <ExerciseMediaPreview
@@ -1681,15 +1697,31 @@ export default function StudentGymPage() {
                               {activeMedia && (
                                 <button
                                   type="button"
-                                  onClick={() => setPreviewExercise(activeMedia)}
-                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold tracking-wide transition ${
-                                    activeMedia.model_3d_id
-                                      ? "border-[#ff5a4e]/55 bg-[#ff5a4e]/15 text-[#ff867d] hover:bg-[#ff5a4e]/25"
-                                      : "border-[#E6C76B]/45 bg-[#E6C76B]/12 text-[#E6C76B] hover:bg-[#E6C76B]/22"
+                                  onClick={() => toggleInline3d(ex.id)}
+                                  aria-expanded={is3dOpen}
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold tracking-wide transition ${
+                                    is3dOpen
+                                      ? "border-[#E6C76B] bg-[#E6C76B] text-[#0B0C0E]"
+                                      : activeMedia.model_3d_id
+                                        ? "border-[#ff5a4e]/55 bg-[#ff5a4e]/15 text-[#ff867d] hover:bg-[#ff5a4e]/25"
+                                        : "border-[#E6C76B]/45 bg-[#E6C76B]/12 text-[#E6C76B] hover:bg-[#E6C76B]/22"
                                   }`}
                                 >
                                   <Play className="h-2.5 w-2.5 fill-current" />
-                                  <span>{activeMedia.model_3d_id ? "3D" : "GIF"}</span>
+                                  <span>
+                                    {is3dOpen
+                                      ? activeMedia.model_3d_id
+                                        ? "Ocultar 3D"
+                                        : "Ocultar"
+                                      : activeMedia.model_3d_id
+                                        ? "Ver 3D"
+                                        : "Ver GIF"}
+                                  </span>
+                                  <ChevronDown
+                                    className={`h-3 w-3 transition-transform duration-200 ${
+                                      is3dOpen ? "rotate-180" : ""
+                                    }`}
+                                  />
                                 </button>
                               )}
                               {swapped && (
@@ -2039,6 +2071,46 @@ export default function StudentGymPage() {
                             />
                           </div>
                         )}
+
+                        {/* Inline Expandable 3D Viewer (stays open independently until user hides it) */}
+                        {is3dOpen && activeMedia && (
+                          <div className="mt-3 pt-3 border-t border-[#24272E] space-y-2.5">
+                            <ExerciseMediaPreview
+                              key={`${ex.id}-${activeMedia.id}`}
+                              name={displayName}
+                              imageStartUrl={activeMedia.image_start_url}
+                              imageEndUrl={activeMedia.image_end_url}
+                              gifUrl={activeMedia.gif_url}
+                              model3dId={activeMedia.model_3d_id}
+                              model3dMuscles={activeMedia.model_3d_muscles}
+                              model3dMistakes={activeMedia.model_3d_mistakes}
+                              initialSex={
+                                profile.sex === "femenino" ? "female" : "male"
+                              }
+                            />
+                            {activeMedia.instructions && (
+                              <div className="rounded-xl border border-[#24272E] bg-[#0B0C0E]/85 p-3 text-xs text-zinc-300 leading-relaxed">
+                                <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[#E6C76B]">
+                                  Cómo ejecutarlo
+                                </p>
+                                <p>{activeMedia.instructions}</p>
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => toggleInline3d(ex.id)}
+                              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#24272E] bg-[#0B0C0E]/90 py-2 text-[11px] font-bold text-[#A2A8B4] hover:border-[#E6C76B]/50 hover:text-[#F4F2ED] transition"
+                            >
+                              <ChevronDown className="h-3.5 w-3.5 rotate-180" />
+                              <span>
+                                Ocultar{" "}
+                                {activeMedia.model_3d_id
+                                  ? "técnica 3D"
+                                  : "animación"}
+                              </span>
+                            </button>
+                          </div>
+                        )}
                       </div>
                     );
                   })
@@ -2089,81 +2161,145 @@ export default function StudentGymPage() {
                           {activeRoutine.finisher_abs.exercises.map((absEx) => {
                             const done = Boolean(completedAbsMap[absEx.id]);
                             const saving = savingAbsId === absEx.id;
+                            const abs3dKey = `abs:${absEx.id}`;
+                            const isAbs3dOpen = Boolean(expanded3dMap[abs3dKey]);
                             const mediaItem = absEx.exercise_id
                               ? catalog.find((c) => c.id === absEx.exercise_id)
                               : null;
                             return (
                               <div
                                 key={absEx.id}
-                                className={`flex items-center justify-between gap-3 rounded-2xl border p-3 transition ${
+                                className={`rounded-2xl border p-3 transition ${
                                   done
                                     ? "border-emerald-500/50 bg-emerald-950/25"
-                                    : "border-zinc-800 bg-zinc-950/80"
+                                    : isAbs3dOpen
+                                      ? "border-[#E6C76B]/55 bg-zinc-950/90"
+                                      : "border-zinc-800 bg-zinc-950/80"
                                 }`}
                               >
-                                <div className="flex items-center gap-3 min-w-0">
-                                  {mediaItem && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setPreviewExercise(mediaItem)
-                                      }
-                                      className="shrink-0"
-                                      title="Ver Foto / Animación"
-                                    >
-                                      <ExerciseMediaPreview
-                                        name={absEx.exercise_name}
-                                        imageStartUrl={
-                                          mediaItem.image_start_url
+                                <div className="flex items-center justify-between gap-3">
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    {mediaItem && (
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleInline3d(abs3dKey)}
+                                        className="shrink-0"
+                                        title={
+                                          isAbs3dOpen
+                                            ? "Ocultar 3D"
+                                            : "Ver técnica 3D debajo"
                                         }
-                                        imageEndUrl={mediaItem.image_end_url}
-                                        gifUrl={mediaItem.gif_url}
-                                        model3dId={mediaItem.model_3d_id}
-                                        compact
-                                      />
-                                    </button>
-                                  )}
-                                  <div className="min-w-0">
-                                    <p className="truncate text-sm font-bold text-white">
-                                      {absEx.exercise_name}
-                                    </p>
-                                    <p className="mt-0.5 text-xs text-amber-300 font-semibold">
-                                      {activeRoutine.finisher_abs!.rounds} ×{" "}
-                                      {absEx.target_value}{" "}
-                                      {absEx.metric === "seconds"
-                                        ? "segundos"
-                                        : "reps"}
-                                    </p>
-                                    {absEx.notes && (
-                                      <p className="mt-0.5 text-[11px] text-zinc-400">
-                                        {absEx.notes}
-                                      </p>
+                                      >
+                                        <ExerciseMediaPreview
+                                          name={absEx.exercise_name}
+                                          imageStartUrl={
+                                            mediaItem.image_start_url
+                                          }
+                                          imageEndUrl={mediaItem.image_end_url}
+                                          gifUrl={mediaItem.gif_url}
+                                          model3dId={mediaItem.model_3d_id}
+                                          compact
+                                        />
+                                      </button>
                                     )}
+                                    <div className="min-w-0">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <p className="truncate text-sm font-bold text-white">
+                                          {absEx.exercise_name}
+                                        </p>
+                                        {mediaItem && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              toggleInline3d(abs3dKey)
+                                            }
+                                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold transition ${
+                                              isAbs3dOpen
+                                                ? "border-[#E6C76B] bg-[#E6C76B] text-[#0B0C0E]"
+                                                : "border-[#ff5a4e]/55 bg-[#ff5a4e]/15 text-[#ff867d]"
+                                            }`}
+                                          >
+                                            <span>
+                                              {isAbs3dOpen
+                                                ? "Ocultar 3D"
+                                                : "Ver 3D"}
+                                            </span>
+                                            <ChevronDown
+                                              className={`h-3 w-3 transition-transform ${
+                                                isAbs3dOpen ? "rotate-180" : ""
+                                              }`}
+                                            />
+                                          </button>
+                                        )}
+                                      </div>
+                                      <p className="mt-0.5 text-xs text-amber-300 font-semibold">
+                                        {activeRoutine.finisher_abs!.rounds} ×{" "}
+                                        {absEx.target_value}{" "}
+                                        {absEx.metric === "seconds"
+                                          ? "segundos"
+                                          : "reps"}
+                                      </p>
+                                      {absEx.notes && (
+                                        <p className="mt-0.5 text-[11px] text-zinc-400">
+                                          {absEx.notes}
+                                        </p>
+                                      )}
+                                    </div>
                                   </div>
+
+                                  <button
+                                    type="button"
+                                    disabled={done || saving}
+                                    onClick={() =>
+                                      handleCompleteAbsExercise(
+                                        absEx,
+                                        activeRoutine.finisher_abs!.rounds
+                                      )
+                                    }
+                                    aria-label={`Completar ${absEx.exercise_name}`}
+                                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 transition ${
+                                      done
+                                        ? "border-emerald-400 bg-emerald-500 text-white"
+                                        : "border-amber-400/60 bg-amber-400/15 text-amber-300 hover:bg-amber-400 hover:text-zinc-950"
+                                    }`}
+                                  >
+                                    {saving ? (
+                                      <Loader2 className="h-5 w-5 animate-spin" />
+                                    ) : (
+                                      <Check className="h-5 w-5 stroke-[2.75]" />
+                                    )}
+                                  </button>
                                 </div>
 
-                                <button
-                                  type="button"
-                                  disabled={done || saving}
-                                  onClick={() =>
-                                    handleCompleteAbsExercise(
-                                      absEx,
-                                      activeRoutine.finisher_abs!.rounds
-                                    )
-                                  }
-                                  aria-label={`Completar ${absEx.exercise_name}`}
-                                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 transition ${
-                                    done
-                                      ? "border-emerald-400 bg-emerald-500 text-white"
-                                      : "border-amber-400/60 bg-amber-400/15 text-amber-300 hover:bg-amber-400 hover:text-zinc-950"
-                                  }`}
-                                >
-                                  {saving ? (
-                                    <Loader2 className="h-5 w-5 animate-spin" />
-                                  ) : (
-                                    <Check className="h-5 w-5 stroke-[2.75]" />
-                                  )}
-                                </button>
+                                {isAbs3dOpen && mediaItem && (
+                                  <div className="mt-3 pt-3 border-t border-[#24272E] space-y-2">
+                                    <ExerciseMediaPreview
+                                      key={`${absEx.id}-${mediaItem.id}`}
+                                      name={absEx.exercise_name}
+                                      imageStartUrl={mediaItem.image_start_url}
+                                      imageEndUrl={mediaItem.image_end_url}
+                                      gifUrl={mediaItem.gif_url}
+                                      model3dId={mediaItem.model_3d_id}
+                                      model3dMuscles={mediaItem.model_3d_muscles}
+                                      model3dMistakes={
+                                        mediaItem.model_3d_mistakes
+                                      }
+                                      initialSex={
+                                        profile.sex === "femenino"
+                                          ? "female"
+                                          : "male"
+                                      }
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleInline3d(abs3dKey)}
+                                      className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#24272E] bg-[#0B0C0E]/90 py-1.5 text-[11px] font-bold text-[#A2A8B4] hover:text-white"
+                                    >
+                                      <ChevronDown className="h-3.5 w-3.5 rotate-180" />
+                                      <span>Ocultar técnica 3D</span>
+                                    </button>
+                                  </div>
+                                )}
                               </div>
                             );
                           })}
