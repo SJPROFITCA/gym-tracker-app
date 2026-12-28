@@ -81,6 +81,9 @@ export function ExerciseMediaPreview({
   }
 
   const fallbackSrc = imageStartUrl || imageEndUrl || gifUrl || null;
+  const isAnatomicalArt = Boolean(
+    fallbackSrc && fallbackSrc.startsWith("/exercises/")
+  );
 
   if (!fallbackSrc) {
     return (
@@ -97,18 +100,28 @@ export function ExerciseMediaPreview({
   if (compact) {
     const thumbSrc = imageStartUrl || gifUrl || imageEndUrl!;
     return (
-      <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-zinc-800/90 bg-[#07090F]">
+      <div
+        className={`relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-zinc-800/90 ${
+          isAnatomicalArt ? "bg-white p-0.5" : "bg-[#07090F]"
+        }`}
+      >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={thumbSrc}
           alt={name}
           loading="lazy"
-          className="h-full w-full object-cover object-center brightness-[0.94] contrast-[1.08] saturate-[0.94]"
+          className={
+            isAnatomicalArt
+              ? "h-full w-full object-contain"
+              : "h-full w-full object-cover object-center brightness-[0.94] contrast-[1.08] saturate-[0.94]"
+          }
         />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 shadow-[inset_0_0_14px_rgba(7,9,15,0.78)]"
-        />
+        {!isAnatomicalArt && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 shadow-[inset_0_0_14px_rgba(7,9,15,0.78)]"
+          />
+        )}
       </div>
     );
   }
@@ -120,7 +133,11 @@ export function ExerciseMediaPreview({
   return (
     <div className="space-y-2.5">
       {/* Dark Luxury Cinematic Frame (HYPRO Final Quiet Luxury) */}
-      <div className="group relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-[#24272E] bg-[#0B0C0E] shadow-[0_14px_34px_rgba(0,0,0,0.55)]">
+      <div
+        className={`group relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-[#24272E] shadow-[0_14px_34px_rgba(0,0,0,0.55)] ${
+          isAnatomicalArt ? "bg-white" : "bg-[#0B0C0E]"
+        }`}
+      >
         {showingGif ? (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img
@@ -135,9 +152,15 @@ export function ExerciseMediaPreview({
             <img
               src={imageStartUrl!}
               alt={`${name} — Inicio`}
-              className={`absolute inset-0 h-full w-full object-cover object-center brightness-[0.91] contrast-[1.10] saturate-[0.92] transition-all duration-500 ease-in-out ${
+              className={`absolute inset-0 h-full w-full transition-all duration-500 ease-in-out ${
+                isAnatomicalArt
+                  ? "object-contain p-2"
+                  : "object-cover object-center brightness-[0.91] contrast-[1.10] saturate-[0.92]"
+              } ${
                 frameIndex === 0
-                  ? "opacity-100 scale-[1.02]"
+                  ? isAnatomicalArt
+                    ? "opacity-100"
+                    : "opacity-100 scale-[1.02]"
                   : "opacity-0 scale-100"
               }`}
             />
@@ -146,9 +169,15 @@ export function ExerciseMediaPreview({
             <img
               src={imageEndUrl!}
               alt={`${name} — Contracción`}
-              className={`absolute inset-0 h-full w-full object-cover object-center brightness-[0.91] contrast-[1.10] saturate-[0.92] transition-all duration-500 ease-in-out ${
+              className={`absolute inset-0 h-full w-full transition-all duration-500 ease-in-out ${
+                isAnatomicalArt
+                  ? "object-contain p-2"
+                  : "object-cover object-center brightness-[0.91] contrast-[1.10] saturate-[0.92]"
+              } ${
                 frameIndex === 1
-                  ? "opacity-100 scale-[1.02]"
+                  ? isAnatomicalArt
+                    ? "opacity-100"
+                    : "opacity-100 scale-[1.02]"
                   : "opacity-0 scale-100"
               }`}
             />
@@ -158,15 +187,21 @@ export function ExerciseMediaPreview({
           <img
             src={fallbackSrc}
             alt={name}
-            className="h-full w-full object-cover object-center brightness-[0.92] contrast-[1.08] saturate-[0.92]"
+            className={
+              isAnatomicalArt
+                ? "h-full w-full object-contain p-2"
+                : "h-full w-full object-cover object-center brightness-[0.92] contrast-[1.08] saturate-[0.92]"
+            }
           />
         )}
 
-        {/* Viñeta cinematográfica Medianoche #07090F + degradado inferior */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#07090F] via-[#07090F]/15 to-[#07090F]/35 shadow-[inset_0_0_54px_rgba(7,9,15,0.92)]"
-        />
+        {/* Viñeta cinematográfica Medianoche #07090F + degradado inferior (solo para fotos oscuras) */}
+        {!isAnatomicalArt && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#07090F] via-[#07090F]/15 to-[#07090F]/35 shadow-[inset_0_0_54px_rgba(7,9,15,0.92)]"
+          />
+        )}
 
         {/* Badge superior izquierdo de fase */}
         <div className="absolute left-3 top-3 inline-flex items-center gap-2 rounded-full border border-[#2E323B] bg-[#0B0C0E]/85 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-[#F4F2ED] backdrop-blur-md">
