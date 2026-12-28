@@ -168,12 +168,12 @@ export default function StudentGymPage() {
   const [rpeByEx, setRpeByEx] = useState<Record<string, number | null>>({});
   const [noteByEx, setNoteByEx] = useState<Record<string, string>>({});
   const [openExtrasExId, setOpenExtrasExId] = useState<string | null>(null);
-  // Multi-open inline 3D drawers (each exercise opens/closes independently)
-  const [expanded3dMap, setExpanded3dMap] = useState<Record<string, boolean>>(
+  // Inline 3D drawers open by default; user can collapse any exercise individually
+  const [collapsed3dMap, setCollapsed3dMap] = useState<Record<string, boolean>>(
     {}
   );
   function toggleInline3d(key: string) {
-    setExpanded3dMap((prev) => ({ ...prev, [key]: !prev[key] }));
+    setCollapsed3dMap((prev) => ({ ...prev, [key]: !prev[key] }));
   }
 
   // Temporary exercise swaps ("Máquina ocupada") -> maps block_exercise.id -> swapped catalog item
@@ -1328,7 +1328,7 @@ export default function StudentGymPage() {
                       setSessionPRs([]);
                       setPrKeys({});
                       setSwappedExercises({});
-                      setExpanded3dMap({});
+                      setCollapsed3dMap({});
                       setSessionId(crypto.randomUUID());
                       setSessionStartedAt(Date.now());
                       setShowSummary(false);
@@ -1640,7 +1640,7 @@ export default function StudentGymPage() {
                     );
                     const currentReps = reps[ex.id] ?? ex.target_reps;
                     const extrasOpen = openExtrasExId === ex.id;
-                    const is3dOpen = Boolean(expanded3dMap[ex.id]);
+                    const is3dOpen = !collapsed3dMap[ex.id];
                     const currentRpe = rpeByEx[ex.id] ?? null;
                     const overloadTip = !isDone
                       ? getProgressiveOverloadSuggestion(
@@ -2162,7 +2162,7 @@ export default function StudentGymPage() {
                             const done = Boolean(completedAbsMap[absEx.id]);
                             const saving = savingAbsId === absEx.id;
                             const abs3dKey = `abs:${absEx.id}`;
-                            const isAbs3dOpen = Boolean(expanded3dMap[abs3dKey]);
+                            const isAbs3dOpen = !collapsed3dMap[abs3dKey];
                             const mediaItem = absEx.exercise_id
                               ? catalog.find((c) => c.id === absEx.exercise_id)
                               : null;
