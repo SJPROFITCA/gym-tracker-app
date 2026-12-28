@@ -2413,7 +2413,7 @@ export default function TrainerDashboardPage() {
                                           </p>
                                           <div className="mt-1 flex flex-wrap items-center gap-1.5">
                                             <span className="text-[11px] text-zinc-500">
-                                              Reps (8–15):
+                                              Reps (8–20):
                                             </span>
                                             {ROUTINE_LIMITS.QUICK_REPS.map((r) => (
                                               <button

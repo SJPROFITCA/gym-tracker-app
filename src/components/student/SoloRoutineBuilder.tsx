@@ -255,7 +255,7 @@ export function SoloRoutineBuilder({
             <span>Mi Rutina (Modo por tu cuenta)</span>
           </p>
           <p className="text-xs text-zinc-300">
-            Arma tus días (1–4 circuitos, 1–6 ejercicios, 8–15 reps) y luego
+            Arma tus días (1–4 circuitos, 1–6 ejercicios, 8–20 reps) y luego
             entrena desde la pestaña <strong>Modo Gym</strong>.
           </p>
         </div>

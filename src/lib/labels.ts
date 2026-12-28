@@ -88,8 +88,8 @@ export const ROUTINE_LIMITS = {
   MIN_EXERCISES_PER_CIRCUIT: 1,
   MAX_EXERCISES_PER_CIRCUIT: 6,
   MIN_REPS: 8,
-  MAX_REPS: 15,
-  QUICK_REPS: [8, 10, 12, 15] as const,
+  MAX_REPS: 20,
+  QUICK_REPS: [8, 10, 12, 15, 20] as const,
 } as const;
 
 export function clampTargetReps(value: number): number {

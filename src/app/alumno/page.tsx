@@ -1838,7 +1838,7 @@ export default function StudentGymPage() {
                           </div>
                         </div>
 
-                        {/* Middle row: Weight + Reps (8–15) */}
+                        {/* Middle row: Weight + Reps (8–20) */}
                         <div className="mt-3.5 grid grid-cols-12 gap-2">
                           <div className="col-span-7 flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-950 p-1.5">
                             <button
