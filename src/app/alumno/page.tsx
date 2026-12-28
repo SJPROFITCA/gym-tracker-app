@@ -82,6 +82,7 @@ import { MiniDayBodyMap } from "@/components/MiniBodySilhouette";
 import {
   DEFAULT_UI_FEATURES,
   type BlockExercise,
+  type EquipmentType,
   type ExerciseCatalogItem,
   type HealthMetric,
   type MuscleGroup,
@@ -185,6 +186,9 @@ export default function StudentGymPage() {
     Record<string, ExerciseCatalogItem>
   >({});
   const [swapTargetEx, setSwapTargetEx] = useState<BlockExercise | null>(null);
+  const [swapEquipFilter, setSwapEquipFilter] = useState<EquipmentType | "all">(
+    "all"
+  );
 
   // Plate calculator, Warm-up calculator & Inline Exercise History modals
   const [plateCalcTarget, setPlateCalcTarget] = useState<{
@@ -2142,7 +2146,10 @@ export default function StudentGymPage() {
                             {!isDone && (
                               <button
                                 type="button"
-                                onClick={() => setSwapTargetEx(ex)}
+                                onClick={() => {
+                                  setSwapEquipFilter("all");
+                                  setSwapTargetEx(ex);
+                                }}
                                 className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-400/10 px-2.5 py-1 text-amber-300 hover:bg-amber-400/20 transition"
                               >
                                 <RefreshCw className="h-3.5 w-3.5" />
@@ -2661,7 +2668,24 @@ export default function StudentGymPage() {
       )}
 
       {/* Swap Exercise Modal ("Máquina ocupada") */}
-      {swapTargetEx && (
+      {swapTargetEx && (() => {
+        const equipCounts = new Map<EquipmentType, number>();
+        for (const item of swapCandidates) {
+          equipCounts.set(
+            item.exercise.equipment,
+            (equipCounts.get(item.exercise.equipment) || 0) + 1
+          );
+        }
+        const availableEquips = Array.from(equipCounts.entries()).sort(
+          (a, b) => b[1] - a[1]
+        );
+        const visibleSwaps =
+          swapEquipFilter === "all"
+            ? swapCandidates
+            : swapCandidates.filter(
+                (v) => v.exercise.equipment === swapEquipFilter
+              );
+        return (
         <div
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-4 backdrop-blur-sm"
           onClick={() => setSwapTargetEx(null)}
@@ -2691,6 +2715,36 @@ export default function StudentGymPage() {
                 <X className="h-4 w-4" />
               </button>
             </div>
+
+            {availableEquips.length > 1 && (
+              <div className="flex gap-1.5 overflow-x-auto border-b border-zinc-800/80 bg-zinc-950/90 px-4 py-2.5">
+                <button
+                  type="button"
+                  onClick={() => setSwapEquipFilter("all")}
+                  className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold transition ${
+                    swapEquipFilter === "all"
+                      ? "border-[#E6C76B] bg-[#E6C76B] text-[#0B0C0E]"
+                      : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  Todos ({swapCandidates.length})
+                </button>
+                {availableEquips.map(([eq, count]) => (
+                  <button
+                    key={eq}
+                    type="button"
+                    onClick={() => setSwapEquipFilter(eq)}
+                    className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold transition ${
+                      swapEquipFilter === eq
+                        ? "border-[#E6C76B] bg-[#E6C76B] text-[#0B0C0E]"
+                        : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700 hover:text-white"
+                    }`}
+                  >
+                    {EQUIPMENT_LABELS[eq]} ({count})
+                  </button>
+                ))}
+              </div>
+            )}
 
             <div className="flex-1 overflow-y-auto p-4 space-y-2">
               {swappedExercises[swapTargetEx.id] && (
@@ -2722,7 +2776,7 @@ export default function StudentGymPage() {
                 </button>
               )}
 
-              {swapCandidates.map((variant) => {
+              {visibleSwaps.map((variant) => {
                 const variantLastKg = getLastKnownWeightKg(
                   variant.exercise.id,
                   variant.exercise.name
@@ -2789,7 +2843,8 @@ export default function StudentGymPage() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Plate Calculator Modal */}
       {plateCalcTarget !== null && (

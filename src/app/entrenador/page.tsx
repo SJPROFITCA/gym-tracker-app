@@ -68,6 +68,7 @@ import {
   type BlockExercise,
   type CardioIntensity,
   type CardioModality,
+  type EquipmentType,
   type ExerciseCatalogItem,
   type HistoryAccess,
   type HealthMetric,
@@ -204,6 +205,9 @@ export default function TrainerDashboardPage() {
   // Smart exercise variation modals (single exercise OR whole day)
   const [varyExerciseTarget, setVaryExerciseTarget] =
     useState<BlockExercise | null>(null);
+  const [varyEquipFilter, setVaryEquipFilter] = useState<EquipmentType | "all">(
+    "all"
+  );
   const [varyDayModal, setVaryDayModal] = useState<{
     routine: RoutineWithBlocks;
     proposals: Record<string, ExerciseCatalogItem | null>;
@@ -2525,9 +2529,10 @@ export default function TrainerDashboardPage() {
 
                                         <button
                                           type="button"
-                                          onClick={() =>
-                                            setVaryExerciseTarget(ex)
-                                          }
+                                          onClick={() => {
+                                            setVaryEquipFilter("all");
+                                            setVaryExerciseTarget(ex);
+                                          }}
                                           title="Cambiar por otro ejercicio equivalente (ej. barra → mancuernas)"
                                           className="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-400/10 px-2 text-[11px] font-semibold text-amber-300 hover:bg-amber-400/20 transition"
                                         >
@@ -3350,7 +3355,33 @@ export default function TrainerDashboardPage() {
       )}
 
       {/* Single-Exercise Smart Variant Modal */}
-      {varyExerciseTarget && (
+      {varyExerciseTarget && (() => {
+        const allVariants = getSmartExerciseVariants(catalog, {
+          exerciseId: varyExerciseTarget.exercise_id,
+          name: varyExerciseTarget.exercise_name,
+          muscleGroup:
+            varyExerciseTarget.exercise?.muscle_group ||
+            varyExerciseTarget.muscle_group,
+          equipment: varyExerciseTarget.exercise?.equipment || null,
+        });
+        const equipCounts = new Map<EquipmentType, number>();
+        for (const item of allVariants) {
+          equipCounts.set(
+            item.exercise.equipment,
+            (equipCounts.get(item.exercise.equipment) || 0) + 1
+          );
+        }
+        const availableEquips = Array.from(equipCounts.entries()).sort(
+          (a, b) => b[1] - a[1]
+        );
+        const visibleVariants =
+          varyEquipFilter === "all"
+            ? allVariants
+            : allVariants.filter(
+                (v) => v.exercise.equipment === varyEquipFilter
+              );
+
+        return (
         <div
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-4 backdrop-blur-sm"
           onClick={() => setVaryExerciseTarget(null)}
@@ -3382,15 +3413,39 @@ export default function TrainerDashboardPage() {
               </button>
             </div>
 
+            {/* Quick Equipment Filter Pills */}
+            {availableEquips.length > 1 && (
+              <div className="flex gap-1.5 overflow-x-auto border-b border-zinc-800/80 bg-zinc-950/90 px-4 py-2.5">
+                <button
+                  type="button"
+                  onClick={() => setVaryEquipFilter("all")}
+                  className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold transition ${
+                    varyEquipFilter === "all"
+                      ? "border-[#E6C76B] bg-[#E6C76B] text-[#0B0C0E]"
+                      : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  Todos ({allVariants.length})
+                </button>
+                {availableEquips.map(([eq, count]) => (
+                  <button
+                    key={eq}
+                    type="button"
+                    onClick={() => setVaryEquipFilter(eq)}
+                    className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-bold transition ${
+                      varyEquipFilter === eq
+                        ? "border-[#E6C76B] bg-[#E6C76B] text-[#0B0C0E]"
+                        : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700 hover:text-white"
+                    }`}
+                  >
+                    {EQUIPMENT_LABELS[eq]} ({count})
+                  </button>
+                ))}
+              </div>
+            )}
+
             <div className="flex-1 overflow-y-auto p-4 space-y-2">
-              {getSmartExerciseVariants(catalog, {
-                exerciseId: varyExerciseTarget.exercise_id,
-                name: varyExerciseTarget.exercise_name,
-                muscleGroup:
-                  varyExerciseTarget.exercise?.muscle_group ||
-                  varyExerciseTarget.muscle_group,
-                equipment: varyExerciseTarget.exercise?.equipment || null,
-              }).map((v) => (
+              {visibleVariants.map((v) => (
                 <button
                   key={v.exercise.id}
                   type="button"
@@ -3446,7 +3501,8 @@ export default function TrainerDashboardPage() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Full-Day Smart Variation Modal */}
       {varyDayModal && (
