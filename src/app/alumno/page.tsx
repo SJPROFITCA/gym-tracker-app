@@ -129,6 +129,36 @@ function toLocalDateKey(input: string | Date): string {
   return `${y}-${m}-${day}`;
 }
 
+function getCurrentWeekStartMs(referenceDate: Date = new Date()): number {
+  const today = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate()
+  );
+  const jsDay = today.getDay(); // 0 = Sun, 1 = Mon .. 6 = Sat
+  const diffToMonday = jsDay === 0 ? -6 : 1 - jsDay;
+  const monday = new Date(today);
+  monday.setDate(today.getDate() + diffToMonday);
+  return monday.getTime();
+}
+
+const WEEKDAY_SHORT_ES = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"] as const;
+
+function formatRelativeWeekDayLabel(dateKey: string): string {
+  if (!dateKey) return "";
+  const now = new Date();
+  const todayKey = toLocalDateKey(now);
+  if (dateKey === todayKey) return "Hoy";
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (dateKey === toLocalDateKey(yesterday)) {
+    return `Ayer (${WEEKDAY_SHORT_ES[yesterday.getDay()]})`;
+  }
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1);
+  return WEEKDAY_SHORT_ES[dt.getDay()] || dateKey;
+}
+
 function isCardioLogEntry(log: WorkoutLog): boolean {
   const name = (log.exercise_name || "").toLowerCase();
   const notes = (log.notes || "").toLowerCase();
@@ -144,31 +174,17 @@ function isAbsFinisherLogEntry(log: WorkoutLog): boolean {
   );
 }
 
-function computeHydratedRoutineState(
+function buildCompletionFromLogs(
   routine: RoutineWithBlocks,
-  allLogs: WorkoutLog[],
-  resetAfterMs: number
+  dayLogs: WorkoutLog[]
 ) {
-  const todayKey = toLocalDateKey(new Date());
-  const todayLogs = allLogs.filter((l) => {
-    if (!l.completed) return false;
-    if (toLocalDateKey(l.performed_at) !== todayKey) return false;
-    const ts = new Date(l.performed_at).getTime();
-    if (Number.isNaN(ts) || ts < resetAfterMs) return false;
-    return true;
-  });
-
-  const routineLogsToday = todayLogs.filter(
-    (l) => l.routine_id === routine.id
-  );
-
   const completedSets: Record<string, boolean> = {};
   const completedSetMeta: Record<
     string,
     { logId: string; offlineLocalId?: string }
   > = {};
 
-  for (const l of routineLogsToday) {
+  for (const l of dayLogs) {
     if (l.block_id && l.block_exercise_id && l.round_number) {
       const k = setKey(l.block_id, l.round_number, l.block_exercise_id);
       if (!completedSets[k]) {
@@ -178,10 +194,86 @@ function computeHydratedRoutineState(
     }
   }
 
+  const allBlocksDone =
+    routine.routine_blocks.length > 0 &&
+    routine.routine_blocks.every((blk) => {
+      if (blk.block_exercises.length === 0) return true;
+      for (let r = 1; r <= blk.rounds; r++) {
+        const done = blk.block_exercises.every((ex) =>
+          Boolean(completedSets[setKey(blk.id, r, ex.id)])
+        );
+        if (!done) return false;
+      }
+      return true;
+    });
+
+  return { completedSets, completedSetMeta, allBlocksDone };
+}
+
+function computeHydratedRoutineState(
+  routine: RoutineWithBlocks,
+  allLogs: WorkoutLog[],
+  resetAfterMs: number
+) {
+  const now = new Date();
+  const todayKey = toLocalDateKey(now);
+  const weekStartMs = getCurrentWeekStartMs(now);
+  const cutoffMs = Math.max(weekStartMs, resetAfterMs);
+
+  const weekRoutineLogs = allLogs.filter((l) => {
+    if (!l.completed) return false;
+    if (l.routine_id !== routine.id) return false;
+    const ts = new Date(l.performed_at).getTime();
+    if (Number.isNaN(ts) || ts < cutoffMs) return false;
+    return true;
+  });
+
+  // Group this week's logs for this routine by local calendar day
+  const byDay = new Map<string, WorkoutLog[]>();
+  for (const l of weekRoutineLogs) {
+    const dk = toLocalDateKey(l.performed_at);
+    if (!dk) continue;
+    const arr = byDay.get(dk);
+    if (arr) arr.push(l);
+    else byDay.set(dk, [l]);
+  }
+
+  // Priority:
+  // 1) If there are logs TODAY -> hydrate today's session (in-progress or completed)
+  // 2) Else check earlier days THIS WEEK (newest first) -> if a prior day completed ALL circuits,
+  //    hydrate it so the routine stays visibly "Completado" all week (not empty ready to mark)!
+  let activeDayKey: string | null = null;
+  let activeDayLogs: WorkoutLog[] = [];
+  let completedOnPriorDay = false;
+
+  const todayLogs = byDay.get(todayKey);
+  if (todayLogs && todayLogs.length > 0) {
+    activeDayKey = todayKey;
+    activeDayLogs = todayLogs;
+  } else {
+    const priorDays = Array.from(byDay.keys())
+      .filter((dk) => dk !== todayKey)
+      .sort()
+      .reverse();
+    for (const dk of priorDays) {
+      const candidateLogs = byDay.get(dk) || [];
+      const { allBlocksDone } = buildCompletionFromLogs(routine, candidateLogs);
+      if (allBlocksDone) {
+        activeDayKey = dk;
+        activeDayLogs = candidateLogs;
+        completedOnPriorDay = true;
+        break;
+      }
+    }
+  }
+
+  const { completedSets, completedSetMeta, allBlocksDone } =
+    buildCompletionFromLogs(routine, activeDayLogs);
+
   const completedAbsMap: Record<string, boolean> = {};
   if (routine.finisher_abs && routine.finisher_abs.exercises.length > 0) {
     for (const absEx of routine.finisher_abs.exercises) {
-      const matched = routineLogsToday.some(
+      const matched = activeDayLogs.some(
         (l) =>
           (absEx.exercise_id && l.exercise_id === absEx.exercise_id) ||
           l.exercise_name.toLowerCase() === absEx.exercise_name.toLowerCase()
@@ -190,8 +282,8 @@ function computeHydratedRoutineState(
     }
   }
 
-  const freeAbsDone = routineLogsToday.some(isAbsFinisherLogEntry);
-  const cardioDone = routineLogsToday.some(isCardioLogEntry);
+  const freeAbsDone = activeDayLogs.some(isAbsFinisherLogEntry);
+  const cardioDone = activeDayLogs.some(isCardioLogEntry);
 
   // Determine initial activeBlockIdx & currentRound:
   // - Jump to first incomplete block/round if workout is in progress
@@ -223,7 +315,7 @@ function computeHydratedRoutineState(
     }
   }
 
-  const chronologicalSessionLogs = [...routineLogsToday].sort(
+  const chronologicalSessionLogs = [...activeDayLogs].sort(
     (a, b) =>
       new Date(a.performed_at).getTime() - new Date(b.performed_at).getTime()
   );
@@ -237,6 +329,13 @@ function computeHydratedRoutineState(
     activeBlockIdx,
     currentRound,
     sessionLogs: chronologicalSessionLogs,
+    allBlocksDone,
+    completedOnPriorDay,
+    completedDateKey: allBlocksDone ? activeDayKey : null,
+    completedDayLabel:
+      allBlocksDone && activeDayKey
+        ? formatRelativeWeekDayLabel(activeDayKey)
+        : null,
   };
 }
 
@@ -286,6 +385,7 @@ export default function StudentGymPage() {
   >({});
   const transitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const resetAfterByRoutineRef = useRef<Record<string, number>>({});
+  const [resetVersion, setResetVersion] = useState(0);
   const profileWeightUnitRef = useRef<WeightUnit>("kg");
   const selectedRoutineIdRef = useRef<string>("");
   const [sessionLogs, setSessionLogs] = useState<WorkoutLog[]>([]);
@@ -550,10 +650,19 @@ export default function StudentGymPage() {
       setExerciseUnits((prev) => ({ ...initialUnits, ...prev }));
       setReps((prev) => ({ ...initialReps, ...prev }));
 
+      const alreadySelected = normalized.find(
+        (r) => r.id === selectedRoutineIdRef.current
+      );
+      const firstPendingThisWeek = normalized.find((r) => {
+        const st = computeHydratedRoutineState(
+          r,
+          loadedLogs,
+          resetAfterByRoutineRef.current[r.id] ?? 0
+        );
+        return !st.allBlocksDone;
+      });
       const targetRoutine =
-        normalized.find((r) => r.id === selectedRoutineIdRef.current) ||
-        normalized[0] ||
-        null;
+        alreadySelected || firstPendingThisWeek || normalized[0] || null;
       if (targetRoutine) {
         setSelectedRoutineId(targetRoutine.id);
         applyHydratedProgress(targetRoutine, loadedLogs);
@@ -1099,6 +1208,7 @@ export default function StudentGymPage() {
     clearTransitionTimer();
     if (activeRoutine) {
       resetAfterByRoutineRef.current[activeRoutine.id] = Date.now();
+      setResetVersion((v) => v + 1);
     }
     setSessionId(crypto.randomUUID());
     setSessionStartedAt(Date.now());
@@ -1341,6 +1451,31 @@ export default function StudentGymPage() {
         currentSwapped?.equipment || swapTargetEx.exercise?.equipment || null,
     });
   }, [swapTargetEx, swappedExercises, catalog]);
+
+  const weeklyRoutineStatusById = useMemo(() => {
+    const map: Record<
+      string,
+      {
+        allBlocksDone: boolean;
+        completedOnPriorDay: boolean;
+        completedDayLabel: string | null;
+      }
+    > = {};
+    for (const r of routines) {
+      const st = computeHydratedRoutineState(
+        r,
+        logs,
+        resetAfterByRoutineRef.current[r.id] ?? 0
+      );
+      map[r.id] = {
+        allBlocksDone: st.allBlocksDone,
+        completedOnPriorDay: st.completedOnPriorDay,
+        completedDayLabel: st.completedDayLabel,
+      };
+    }
+    void resetVersion;
+    return map;
+  }, [routines, logs, resetVersion]);
 
   const crownMetrics = useMemo(() => {
     if (!crownNow) return null;
@@ -1684,6 +1819,8 @@ export default function StudentGymPage() {
               {routines.map((r) => {
                 const meta = SESSION_TYPE_META[r.session_type];
                 const isSelected = activeRoutine?.id === r.id;
+                const weekStatus = weeklyRoutineStatusById[r.id];
+                const isDoneThisWeek = Boolean(weekStatus?.allBlocksDone);
                 const dayMuscles: MuscleGroup[] = uiFeatures.body_map_3modes
                   ? Array.from(
                       new Set(
@@ -1718,8 +1855,12 @@ export default function StudentGymPage() {
                     }}
                     className={`shrink-0 rounded-2xl border px-3.5 py-2.5 text-left transition ${
                       isSelected
-                        ? "border-[#E6C76B]/75 bg-[#131519] shadow-[0_6px_18px_rgba(0,0,0,0.45)]"
-                        : "border-[#24272E] bg-[#131519]/65 opacity-75 hover:opacity-100"
+                        ? isDoneThisWeek
+                          ? "border-emerald-400/80 bg-emerald-950/35 shadow-[0_6px_18px_rgba(16,185,129,0.22)]"
+                          : "border-[#E6C76B]/75 bg-[#131519] shadow-[0_6px_18px_rgba(0,0,0,0.45)]"
+                        : isDoneThisWeek
+                          ? "border-emerald-500/40 bg-emerald-950/20 opacity-90 hover:opacity-100"
+                          : "border-[#24272E] bg-[#131519]/65 opacity-75 hover:opacity-100"
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
@@ -1731,11 +1872,29 @@ export default function StudentGymPage() {
                       )}
                       <div>
                         <p
-                          className={`text-[9px] font-bold uppercase tracking-widest ${
-                            isSelected ? "text-[#E6C76B]" : "text-[#A2A8B4]"
+                          className={`flex items-center gap-1 text-[9px] font-bold uppercase tracking-widest ${
+                            isDoneThisWeek
+                              ? "text-emerald-300"
+                              : isSelected
+                                ? "text-[#E6C76B]"
+                                : "text-[#A2A8B4]"
                           }`}
                         >
-                          {isSelected ? "Sesión activa" : `Día ${r.day_number || 1}`}
+                          {isDoneThisWeek ? (
+                            <>
+                              <Check className="h-3 w-3 text-emerald-400" />
+                              <span>
+                                Completado
+                                {weekStatus?.completedDayLabel
+                                  ? ` · ${weekStatus.completedDayLabel}`
+                                  : ""}
+                              </span>
+                            </>
+                          ) : isSelected ? (
+                            <span>Sesión activa</span>
+                          ) : (
+                            <span>Día {r.day_number || 1}</span>
+                          )}
                         </p>
                         <div className="flex items-center gap-2 mt-0.5">
                           <span className="text-xs font-bold text-[#F4F2ED]">
@@ -1743,9 +1902,13 @@ export default function StudentGymPage() {
                           </span>
                         </div>
                         <span
-                          className={`mt-1 inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${meta.badgeClass}`}
+                          className={`mt-1 inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                            isDoneThisWeek
+                              ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                              : meta.badgeClass
+                          }`}
                         >
-                          {meta.label}
+                          {isDoneThisWeek ? "Listo esta semana" : meta.label}
                         </span>
                       </div>
                     </div>
@@ -1839,15 +2002,25 @@ export default function StudentGymPage() {
                   </div>
                 </div>
 
-                {/* Block switcher with live completed rounds count (inspect any block without losing progress!) */}
+                {/* 1) Recessed Segmented Step Bar for Circuits (visually distinct from round CTA & peek link) */}
                 <div className="space-y-1.5">
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
-                    Mapa de circuitos (toca para ver qué viene o volver):
-                  </p>
-                  <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                  <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                    <span>Circuitos del día</span>
+                    <span>
+                      {
+                        activeRoutine.routine_blocks.filter(
+                          (b) =>
+                            b.rounds > 0 && countCompletedRounds(b) === b.rounds
+                        ).length
+                      }
+                      /{activeRoutine.routine_blocks.length} listos
+                    </span>
+                  </div>
+                  <div className="flex gap-1 overflow-x-auto rounded-2xl border border-[#24272E] bg-[#0B0C0E] p-1">
                     {activeRoutine.routine_blocks.map((b, idx) => {
                       const doneR = countCompletedRounds(b);
                       const blockComplete = doneR === b.rounds && b.rounds > 0;
+                      const isCurrentBlk = idx === activeBlockIdx;
                       return (
                         <button
                           key={b.id}
@@ -1855,7 +2028,6 @@ export default function StudentGymPage() {
                           onClick={() => {
                             clearTransitionTimer();
                             setActiveBlockIdx(idx);
-                            // Jump to first incomplete round in that block, or keep last round if all done
                             let firstPending: number | null = null;
                             for (let r = 1; r <= b.rounds; r++) {
                               if (!isRoundCompleted(b, r)) {
@@ -1867,87 +2039,77 @@ export default function StudentGymPage() {
                               firstPending ?? Math.max(1, b.rounds)
                             );
                           }}
-                          className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold border transition ${
-                            idx === activeBlockIdx
-                              ? "border-emerald-500 bg-emerald-500/20 text-emerald-200"
+                          className={`inline-flex flex-1 min-w-[92px] shrink-0 items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-[11px] font-bold transition ${
+                            isCurrentBlk
+                              ? blockComplete
+                                ? "bg-emerald-500/25 text-emerald-200 shadow-inner ring-1 ring-emerald-400/60"
+                                : "bg-[#1C1F26] text-[#F4F2ED] shadow-inner ring-1 ring-white/20"
                               : blockComplete
-                                ? "border-emerald-500/40 bg-emerald-950/30 text-emerald-300"
-                                : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200"
+                                ? "text-emerald-300/90 hover:bg-emerald-950/40"
+                                : "text-zinc-500 hover:text-zinc-300"
                           }`}
                         >
-                          {blockComplete && (
-                            <Check className="h-3.5 w-3.5 text-emerald-400" />
-                          )}
-                          <span>{b.name}</span>
-                          <span className="rounded bg-zinc-900/90 px-1.5 py-0.5 text-[10px] font-mono">
+                          <span
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-black ${
+                              blockComplete
+                                ? "bg-emerald-500 text-zinc-950"
+                                : isCurrentBlk
+                                  ? "bg-[#E6C76B] text-[#0B0C0E]"
+                                  : "bg-zinc-800 text-zinc-400"
+                            }`}
+                          >
+                            {blockComplete ? (
+                              <Check className="h-2.5 w-2.5 stroke-[3]" />
+                            ) : (
+                              idx + 1
+                            )}
+                          </span>
+                          <span className="truncate">Circ. {idx + 1}</span>
+                          <span className="text-[10px] font-mono opacity-80">
                             {doneR}/{b.rounds}
                           </span>
                         </button>
                       );
                     })}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          document
-                            .getElementById("cierre-opcional")
-                            ?.scrollIntoView({ behavior: "smooth" })
-                        }
-                        className={`inline-flex shrink-0 items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
-                          absFinisherCompleted
-                            ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-300"
-                            : "border-amber-400/40 bg-amber-400/10 text-amber-300 hover:bg-amber-400/20"
-                        }`}
-                      >
-                        {absFinisherCompleted ? (
-                          <Check className="h-3.5 w-3.5 text-emerald-400" />
-                        ) : (
-                          <Flame className="h-3.5 w-3.5" />
-                        )}
-                        <span>{absFinisherCompleted ? "Abs ✓" : "+ Abs"}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          document
-                            .getElementById("cierre-opcional")
-                            ?.scrollIntoView({ behavior: "smooth" })
-                        }
-                        className={`inline-flex shrink-0 items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
-                          cardioDone
-                            ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-300"
-                            : "border-sky-500/40 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20"
-                        }`}
-                      >
-                        {cardioDone ? (
-                          <Check className="h-3.5 w-3.5 text-emerald-400" />
-                        ) : (
-                          <HeartPulse className="h-3.5 w-3.5" />
-                        )}
-                        <span>
-                          {cardioDone
-                            ? "Cardio ✓"
-                            : activeRoutine.finisher_cardio
-                              ? `+ Cardio ${activeRoutine.finisher_cardio.duration_minutes}m`
-                              : "+ Cardio"}
-                        </span>
-                      </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        document
+                          .getElementById("cierre-opcional")
+                          ?.scrollIntoView({ behavior: "smooth" })
+                      }
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-2.5 py-2 text-[11px] font-bold transition ${
+                        absFinisherCompleted && cardioDone
+                          ? "bg-emerald-500/20 text-emerald-300"
+                          : "text-sky-300/85 hover:bg-sky-500/10"
+                      }`}
+                    >
+                      {absFinisherCompleted && cardioDone ? (
+                        <Check className="h-3 w-3 text-emerald-400" />
+                      ) : (
+                        <HeartPulse className="h-3 w-3" />
+                      )}
+                      <span>Cierre</span>
+                    </button>
                   </div>
                 </div>
 
-                {/* Clickable Round Checklist Pills (V1, V2, V3, V4) */}
-                <div className="space-y-2">
+                {/* 2) Clickable Round Checklist Pills (V1, V2, V3, V4) */}
+                <div className="space-y-2.5">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-zinc-400">
-                      Control de vueltas ({activeBlock.name}):
+                    <span className="text-zinc-400 truncate pr-2">
+                      Vueltas ·{" "}
+                      <strong className="text-zinc-200">
+                        {activeBlock.name}
+                      </strong>
                     </span>
-                    <span className="text-zinc-300 font-semibold">
+                    <span className="shrink-0 text-zinc-300 font-semibold tabular-nums">
                       {completedCountInRound}/
-                      {activeBlock.block_exercises.length} ejercicios en V
-                      {currentRound}
+                      {activeBlock.block_exercises.length} en V{currentRound}
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
                     {Array.from({ length: activeBlock.rounds }).map((_, i) => {
                       const roundNum = i + 1;
                       const roundDone = isRoundCompleted(activeBlock, roundNum);
@@ -1960,101 +2122,128 @@ export default function StudentGymPage() {
                             clearTransitionTimer();
                             setCurrentRound(roundNum);
                           }}
-                          className={`flex items-center justify-center gap-1 rounded-xl border py-2 text-xs font-bold transition ${
+                          className={`flex items-center justify-center gap-1.5 rounded-full border py-2 text-xs font-extrabold transition ${
                             roundDone
                               ? isCurrent
-                                ? "border-emerald-400 bg-emerald-500 text-white"
+                                ? "border-emerald-300 bg-emerald-500 text-zinc-950 shadow-[0_4px_14px_rgba(16,185,129,0.35)]"
                                 : "border-emerald-500/50 bg-emerald-500/20 text-emerald-300"
                               : isCurrent
                                 ? "border-sky-400 bg-sky-500/20 text-sky-200"
                                 : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-white"
                           }`}
                         >
-                          {roundDone && <Check className="h-3.5 w-3.5" />}
+                          {roundDone && (
+                            <Check className="h-3.5 w-3.5 stroke-[3]" />
+                          )}
                           <span>V{roundNum}</span>
                         </button>
                       );
                     })}
                   </div>
 
-                  {/* Quick "Mark entire round done" button + Next block peek */}
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    {!currentRoundAlreadyDone &&
-                      activeBlock.block_exercises.length > 0 && (
-                        <button
-                          type="button"
-                          disabled={markingWholeRound}
-                          onClick={handleMarkWholeRoundDone}
-                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-400/15 px-3 py-2 text-xs font-bold text-amber-300 hover:bg-amber-400/25 disabled:opacity-60 transition"
-                        >
-                          {markingWholeRound ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                          ) : (
-                            <CheckCheck className="h-4 w-4" />
-                          )}
-                          <span>
-                            Marcar Vuelta {currentRound} completa ✓
-                          </span>
-                        </button>
-                      )}
-
-                    {nextBlockPreview && (
+                  {/* 3) Primary Solid Gold Action CTA — unmistakable vs Circuit Tabs & Peek Link */}
+                  {!currentRoundAlreadyDone &&
+                    activeBlock.block_exercises.length > 0 && (
                       <button
                         type="button"
-                        onClick={() => {
-                          clearTransitionTimer();
-                          const nextB = nextBlockPreview;
-                          let firstPending: number | null = null;
-                          for (let r = 1; r <= nextB.rounds; r++) {
-                            if (!isRoundCompleted(nextB, r)) {
-                              firstPending = r;
-                              break;
-                            }
-                          }
-                          setActiveBlockIdx(activeBlockIdx + 1);
-                          setCurrentRound(
-                            firstPending ?? Math.max(1, nextB.rounds)
-                          );
-                        }}
-                        className="inline-flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs font-semibold text-zinc-300 hover:text-white"
+                        disabled={markingWholeRound}
+                        onClick={handleMarkWholeRoundDone}
+                        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#E6C76B] px-4 py-3 text-xs sm:text-sm font-black uppercase tracking-wide text-[#0B0C0E] shadow-[0_8px_22px_rgba(230,199,107,0.28)] hover:bg-[#F0D98E] active:scale-[0.99] disabled:opacity-60 transition"
                       >
-                        <span>Ver {nextBlockPreview.name}</span>
-                        <ArrowRight className="h-3.5 w-3.5" />
+                        {markingWholeRound ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <CheckCheck className="h-4 w-4 stroke-[2.75]" />
+                        )}
+                        <span>Marcar Vuelta {currentRound} completa ✓</span>
                       </button>
                     )}
-                  </div>
 
+                  {/* Completed Day / Completed Circuit Status Banner */}
                   {allBlocksCompleted ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-500/45 bg-emerald-500/12 px-3 py-2.5 text-xs">
-                      <div className="flex items-center gap-2 text-emerald-200">
-                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-                        <span className="font-semibold">
-                          {cardioDone && absFinisherCompleted
-                            ? "¡Circuitos, Cardio y Abdominales completados!"
-                            : "¡Circuitos completados! Esperando solo por Cardio y/o Abdominales abajo."}
-                        </span>
+                    <div className="space-y-2 rounded-2xl border border-emerald-500/45 bg-emerald-500/12 px-3.5 py-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-emerald-200">
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                          <span className="font-bold">
+                            {weeklyRoutineStatusById[activeRoutine.id]
+                              ?.completedOnPriorDay
+                              ? `¡Día ${activeRoutine.day_number || 1} completado (${weeklyRoutineStatusById[activeRoutine.id]?.completedDayLabel})!`
+                              : cardioDone && absFinisherCompleted
+                                ? "¡Circuitos, Cardio y Abdominales completados!"
+                                : "¡Circuitos completados! Esperando solo por Cardio y/o Abdominales abajo."}
+                          </span>
+                        </div>
+                        {weeklyRoutineStatusById[activeRoutine.id]
+                          ?.completedOnPriorDay ? (
+                          <button
+                            type="button"
+                            onClick={handleResetSession}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-400/40 bg-zinc-950/70 px-2.5 py-1 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/20"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            <span>Repetir hoy (Extra)</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              document
+                                .getElementById("cierre-opcional")
+                                ?.scrollIntoView({
+                                  behavior: "smooth",
+                                  block: "start",
+                                })
+                            }
+                            className="shrink-0 rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-bold text-zinc-950 hover:bg-emerald-400"
+                          >
+                            Ir al cierre ↓
+                          </button>
+                        )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          document
-                            .getElementById("cierre-opcional")
-                            ?.scrollIntoView({ behavior: "smooth", block: "start" })
-                        }
-                        className="shrink-0 rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-bold text-zinc-950 hover:bg-emerald-400"
-                      >
-                        Ir al cierre ↓
-                      </button>
                     </div>
                   ) : activeBlockCompleted ? (
-                    <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-                      <span className="font-semibold">
-                        {activeBlock.name} completado ({activeBlock.rounds}/
-                        {activeBlock.rounds}).
-                      </span>
+                    <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
+                      <div className="flex items-center gap-2">
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                        <span className="font-semibold">
+                          Circuito {activeBlockIdx + 1} completado (
+                          {activeBlock.rounds}/{activeBlock.rounds}).
+                        </span>
+                      </div>
                     </div>
                   ) : null}
+
+                  {/* 4) Subtle Borderless Footer Peek Link (never confused with Circuit tabs or Gold CTA) */}
+                  {nextBlockPreview && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearTransitionTimer();
+                        const nextB = nextBlockPreview;
+                        let firstPending: number | null = null;
+                        for (let r = 1; r <= nextB.rounds; r++) {
+                          if (!isRoundCompleted(nextB, r)) {
+                            firstPending = r;
+                            break;
+                          }
+                        }
+                        setActiveBlockIdx(activeBlockIdx + 1);
+                        setCurrentRound(
+                          firstPending ?? Math.max(1, nextB.rounds)
+                        );
+                      }}
+                      className="flex w-full items-center justify-between border-t border-[#24272E]/80 pt-2.5 text-[11px] text-[#A2A8B4] hover:text-[#F4F2ED] transition"
+                    >
+                      <span className="truncate">
+                        Adelantar vista · Siguiente:{" "}
+                        <strong className="text-zinc-200">
+                          {nextBlockPreview.name}
+                        </strong>
+                      </span>
+                      <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#E6C76B]" />
+                    </button>
+                  )}
                 </div>
               </section>
             )}
