@@ -116,6 +116,47 @@ interface SessionPR {
   est1RMKg: number;
 }
 
+const FINALIZED_STORAGE_KEY = "hypro_finalized_routines_v1";
+
+interface FinalizedRoutineRecord {
+  dateKey: string;
+  weekStartMs: number;
+  finalizedAtMs: number;
+}
+
+function readFinalizedRoutinesForCurrentWeek(): Record<
+  string,
+  FinalizedRoutineRecord
+> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(FINALIZED_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, FinalizedRoutineRecord>;
+    const currentWeekStart = getCurrentWeekStartMs(new Date());
+    const valid: Record<string, FinalizedRoutineRecord> = {};
+    for (const [id, rec] of Object.entries(parsed || {})) {
+      if (rec && rec.weekStartMs === currentWeekStart && rec.dateKey) {
+        valid[id] = rec;
+      }
+    }
+    return valid;
+  } catch {
+    return {};
+  }
+}
+
+function writeFinalizedRoutines(
+  map: Record<string, FinalizedRoutineRecord>
+) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(FINALIZED_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore quota errors
+  }
+}
+
 function setKey(blockId: string, round: number, blockExerciseId: string) {
   return `${blockId}:${round}:${blockExerciseId}`;
 }
@@ -213,9 +254,10 @@ function buildCompletionFromLogs(
 function computeHydratedRoutineState(
   routine: RoutineWithBlocks,
   allLogs: WorkoutLog[],
-  resetAfterMs: number
+  resetAfterMs: number,
+  referenceDate: Date = new Date()
 ) {
-  const now = new Date();
+  const now = referenceDate;
   const todayKey = toLocalDateKey(now);
   const weekStartMs = getCurrentWeekStartMs(now);
   const cutoffMs = Math.max(weekStartMs, resetAfterMs);
@@ -386,6 +428,12 @@ export default function StudentGymPage() {
   const transitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const resetAfterByRoutineRef = useRef<Record<string, number>>({});
   const [resetVersion, setResetVersion] = useState(0);
+  const [finalizedRoutines, setFinalizedRoutines] = useState<
+    Record<string, FinalizedRoutineRecord>
+  >({});
+  const finalizedRoutinesRef = useRef<Record<string, FinalizedRoutineRecord>>(
+    {}
+  );
   const profileWeightUnitRef = useRef<WeightUnit>("kg");
   const selectedRoutineIdRef = useRef<string>("");
   const [sessionLogs, setSessionLogs] = useState<WorkoutLog[]>([]);
@@ -472,6 +520,9 @@ export default function StudentGymPage() {
     setSessionStartedAt(Date.now());
     setIsOnline(navigator.onLine);
     setOfflineCount(readOfflineQueue().length);
+    const savedFinalized = readFinalizedRoutinesForCurrentWeek();
+    finalizedRoutinesRef.current = savedFinalized;
+    setFinalizedRoutines(savedFinalized);
 
     const handleOnline = async () => {
       setIsOnline(true);
@@ -653,13 +704,14 @@ export default function StudentGymPage() {
       const alreadySelected = normalized.find(
         (r) => r.id === selectedRoutineIdRef.current
       );
+      const savedFin = readFinalizedRoutinesForCurrentWeek();
       const firstPendingThisWeek = normalized.find((r) => {
-        const st = computeHydratedRoutineState(
-          r,
-          loadedLogs,
-          resetAfterByRoutineRef.current[r.id] ?? 0
+        const resetAfter = resetAfterByRoutineRef.current[r.id] ?? 0;
+        const st = computeHydratedRoutineState(r, loadedLogs, resetAfter);
+        const isFin = Boolean(
+          savedFin[r.id] && savedFin[r.id].finalizedAtMs >= resetAfter
         );
-        return !st.allBlocksDone;
+        return !st.allBlocksDone && !isFin;
       });
       const targetRoutine =
         alreadySelected || firstPendingThisWeek || normalized[0] || null;
@@ -1204,10 +1256,43 @@ export default function StudentGymPage() {
     }
   }
 
+  function handleFinalizeWorkout() {
+    if (activeRoutine) {
+      const hasAnyProgress =
+        sessionLogs.length > 0 ||
+        cardioDone ||
+        absFinisherCompleted ||
+        Object.keys(completedSetsRef.current).length > 0;
+      if (hasAnyProgress) {
+        const now = new Date();
+        const next: Record<string, FinalizedRoutineRecord> = {
+          ...finalizedRoutinesRef.current,
+          [activeRoutine.id]: {
+            dateKey: toLocalDateKey(now),
+            weekStartMs: getCurrentWeekStartMs(now),
+            finalizedAtMs: now.getTime(),
+          },
+        };
+        finalizedRoutinesRef.current = next;
+        setFinalizedRoutines(next);
+        writeFinalizedRoutines(next);
+      }
+    }
+    setRoundToast(null);
+    setShowSummary(true);
+  }
+
   function handleResetSession() {
     clearTransitionTimer();
     if (activeRoutine) {
       resetAfterByRoutineRef.current[activeRoutine.id] = Date.now();
+      if (finalizedRoutinesRef.current[activeRoutine.id]) {
+        const next = { ...finalizedRoutinesRef.current };
+        delete next[activeRoutine.id];
+        finalizedRoutinesRef.current = next;
+        setFinalizedRoutines(next);
+        writeFinalizedRoutines(next);
+      }
       setResetVersion((v) => v + 1);
     }
     setSessionId(crypto.randomUUID());
@@ -1457,25 +1542,44 @@ export default function StudentGymPage() {
       string,
       {
         allBlocksDone: boolean;
+        manuallyFinalized: boolean;
+        isDoneThisWeek: boolean;
         completedOnPriorDay: boolean;
         completedDayLabel: string | null;
       }
     > = {};
+    if (!crownNow) return map;
+    const currentWeekStart = getCurrentWeekStartMs(crownNow);
+    const todayKey = toLocalDateKey(crownNow);
     for (const r of routines) {
-      const st = computeHydratedRoutineState(
-        r,
-        logs,
-        resetAfterByRoutineRef.current[r.id] ?? 0
+      const resetAfter = resetAfterByRoutineRef.current[r.id] ?? 0;
+      const st = computeHydratedRoutineState(r, logs, resetAfter, crownNow);
+      const fin = finalizedRoutines[r.id];
+      const manuallyFinalized = Boolean(
+        fin &&
+          fin.weekStartMs === currentWeekStart &&
+          fin.finalizedAtMs >= resetAfter
       );
+      const isDoneThisWeek = st.allBlocksDone || manuallyFinalized;
+      const completedDateKey =
+        st.completedDateKey || (manuallyFinalized ? fin.dateKey : null);
+      const completedOnPriorDay = Boolean(
+        isDoneThisWeek && completedDateKey && completedDateKey !== todayKey
+      );
+      const completedDayLabel = completedDateKey
+        ? formatRelativeWeekDayLabel(completedDateKey)
+        : st.completedDayLabel;
       map[r.id] = {
         allBlocksDone: st.allBlocksDone,
-        completedOnPriorDay: st.completedOnPriorDay,
-        completedDayLabel: st.completedDayLabel,
+        manuallyFinalized,
+        isDoneThisWeek,
+        completedOnPriorDay,
+        completedDayLabel,
       };
     }
     void resetVersion;
     return map;
-  }, [routines, logs, resetVersion]);
+  }, [routines, logs, resetVersion, finalizedRoutines, crownNow]);
 
   const crownMetrics = useMemo(() => {
     if (!crownNow) return null;
@@ -1529,6 +1633,11 @@ export default function StudentGymPage() {
   const absFinisherCompleted = activeRoutine?.finisher_abs?.exercises.length
     ? activeRoutine.finisher_abs.exercises.every((ae) => completedAbsMap[ae.id])
     : freeAbsDone;
+  const isActiveSessionCompleted = Boolean(
+    activeRoutine &&
+      (allBlocksCompleted ||
+        weeklyRoutineStatusById[activeRoutine.id]?.isDoneThisWeek)
+  );
 
   const totalSessionVolumeKg = sessionLogs.reduce(
     (sum, l) => sum + (Number(l.weight_kg) || 0) * (Number(l.reps_completed) || 0),
@@ -1822,7 +1931,10 @@ export default function StudentGymPage() {
                 const meta = SESSION_TYPE_META[r.session_type];
                 const isSelected = activeRoutine?.id === r.id;
                 const weekStatus = weeklyRoutineStatusById[r.id];
-                const isDoneThisWeek = Boolean(weekStatus?.allBlocksDone);
+                const isDoneThisWeek = Boolean(
+                  weekStatus?.isDoneThisWeek ||
+                    (isSelected && allBlocksCompleted)
+                );
                 const dayMuscles: MuscleGroup[] = uiFeatures.body_map_3modes
                   ? Array.from(
                       new Set(
@@ -1858,10 +1970,10 @@ export default function StudentGymPage() {
                     className={`shrink-0 rounded-2xl border px-3.5 py-2.5 text-left transition ${
                       isSelected
                         ? isDoneThisWeek
-                          ? "border-emerald-400/80 bg-emerald-950/35 shadow-[0_6px_18px_rgba(16,185,129,0.22)]"
+                          ? "border-emerald-400 bg-emerald-500/20 shadow-[0_6px_22px_rgba(16,185,129,0.3)] ring-1 ring-emerald-400/40"
                           : "border-[#E6C76B]/75 bg-[#131519] shadow-[0_6px_18px_rgba(0,0,0,0.45)]"
                         : isDoneThisWeek
-                          ? "border-emerald-500/40 bg-emerald-950/20 opacity-90 hover:opacity-100"
+                          ? "border-emerald-500/55 bg-emerald-950/35 opacity-95 hover:opacity-100"
                           : "border-[#24272E] bg-[#131519]/65 opacity-75 hover:opacity-100"
                     }`}
                   >
@@ -1963,13 +2075,26 @@ export default function StudentGymPage() {
 
             {/* Active Block + Round Progress Checklist + Peek-Ahead Control */}
             {activeRoutine && activeBlock && (
-              <section className="luxury-card rounded-3xl p-4 space-y-3.5">
+              <section
+                className={`rounded-3xl border p-4 space-y-3.5 transition ${
+                  isActiveSessionCompleted
+                    ? "border-emerald-400/70 bg-emerald-950/25 shadow-[0_10px_28px_rgba(16,185,129,0.18)]"
+                    : "luxury-card"
+                }`}
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2">
-                      <p className="text-[11px] font-bold uppercase tracking-widest text-[#E6C76B]">
-                        {activeBlock.name} · Vuelta {currentRound} de{" "}
-                        {activeBlock.rounds}
+                      <p
+                        className={`text-[11px] font-bold uppercase tracking-widest ${
+                          isActiveSessionCompleted
+                            ? "text-emerald-300"
+                            : "text-[#E6C76B]"
+                        }`}
+                      >
+                        {isActiveSessionCompleted
+                          ? `✓ Completado · ${activeBlock.name}`
+                          : `${activeBlock.name} · Vuelta ${currentRound} de ${activeBlock.rounds}`}
                       </p>
                       <span className="inline-flex items-center gap-1 rounded-full bg-[#0B0C0E] px-2.5 py-0.5 text-[10px] font-mono text-[#A2A8B4] border border-[#24272E]">
                         <Clock className="h-3 w-3" />
@@ -1986,11 +2111,17 @@ export default function StudentGymPage() {
                     {sessionLogs.length > 0 && (
                       <button
                         type="button"
-                        onClick={() => setShowSummary(true)}
-                        className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25"
+                        onClick={handleFinalizeWorkout}
+                        className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-bold transition ${
+                          isActiveSessionCompleted
+                            ? "border-emerald-400 bg-emerald-500 text-zinc-950 hover:bg-emerald-400"
+                            : "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                        }`}
                       >
                         <Flag className="h-3.5 w-3.5" />
-                        <span className="hidden sm:inline">Terminar</span>
+                        <span className="hidden sm:inline">
+                          {isActiveSessionCompleted ? "Finalizado ✓" : "Terminar"}
+                        </span>
                       </button>
                     )}
                     <button
@@ -2162,8 +2293,8 @@ export default function StudentGymPage() {
                     )}
 
                   {/* Completed Day / Completed Circuit Status Banner */}
-                  {allBlocksCompleted ? (
-                    <div className="space-y-2 rounded-2xl border border-emerald-500/45 bg-emerald-500/12 px-3.5 py-3 text-xs">
+                  {isActiveSessionCompleted ? (
+                    <div className="space-y-2 rounded-2xl border border-emerald-400/55 bg-emerald-500/15 px-3.5 py-3 text-xs">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2 text-emerald-200">
                           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
@@ -2171,13 +2302,18 @@ export default function StudentGymPage() {
                             {weeklyRoutineStatusById[activeRoutine.id]
                               ?.completedOnPriorDay
                               ? `¡Día ${activeRoutine.day_number || 1} completado (${weeklyRoutineStatusById[activeRoutine.id]?.completedDayLabel})!`
-                              : cardioDone && absFinisherCompleted
-                                ? "¡Circuitos, Cardio y Abdominales completados!"
-                                : "¡Circuitos completados! Esperando solo por Cardio y/o Abdominales abajo."}
+                              : weeklyRoutineStatusById[activeRoutine.id]
+                                    ?.manuallyFinalized
+                                ? `¡Sesión de hoy finalizada (${weeklyRoutineStatusById[activeRoutine.id]?.completedDayLabel || "Hoy"})!`
+                                : cardioDone && absFinisherCompleted
+                                  ? "¡Circuitos, Cardio y Abdominales completados!"
+                                  : "¡Circuitos completados! Esperando solo por Cardio y/o Abdominales abajo."}
                           </span>
                         </div>
                         {weeklyRoutineStatusById[activeRoutine.id]
-                          ?.completedOnPriorDay ? (
+                          ?.completedOnPriorDay ||
+                        weeklyRoutineStatusById[activeRoutine.id]
+                          ?.manuallyFinalized ? (
                           <button
                             type="button"
                             onClick={handleResetSession}
@@ -3173,17 +3309,20 @@ export default function StudentGymPage() {
                 {/* Explicit Finish Workout button after optional Abs / Cardio */}
                 <button
                   type="button"
-                  onClick={() => {
-                    setRoundToast(null);
-                    setShowSummary(true);
-                  }}
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl border border-[#E6C76B]/55 bg-[#E6C76B]/14 py-3 text-xs font-bold text-[#E6C76B] hover:bg-[#E6C76B] hover:text-[#0B0C0E] transition"
+                  onClick={handleFinalizeWorkout}
+                  className={`flex w-full items-center justify-center gap-2 rounded-2xl border py-3 text-xs font-bold transition ${
+                    isActiveSessionCompleted
+                      ? "border-emerald-400/70 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500 hover:text-zinc-950"
+                      : "border-[#E6C76B]/55 bg-[#E6C76B]/14 text-[#E6C76B] hover:bg-[#E6C76B] hover:text-[#0B0C0E]"
+                  }`}
                 >
                   <Flag className="h-4 w-4" />
                   <span>
-                    {cardioDone || absFinisherCompleted
-                      ? "Finalizar entrenamiento y ver resumen ✓"
-                      : "Finalizar entrenamiento (o saltar cierre opcional)"}
+                    {isActiveSessionCompleted
+                      ? "Sesión finalizada ✓ · Ver resumen"
+                      : cardioDone || absFinisherCompleted
+                        ? "Finalizar entrenamiento y ver resumen ✓"
+                        : "Finalizar entrenamiento (o saltar cierre opcional)"}
                   </span>
                 </button>
               </section>
