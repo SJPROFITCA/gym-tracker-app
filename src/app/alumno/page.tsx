@@ -1586,45 +1586,7 @@ export default function StudentGymPage() {
           </div>
         )}
 
-        {/* Top 6 Crown Trio: Recuperación · Semana · Constancia */}
-        {!loadingData && crownMetrics && (
-          <section className="grid grid-cols-3 gap-2 text-center">
-            <div className="luxury-card rounded-2xl py-2.5 px-2">
-              <div className="text-[9px] font-semibold uppercase tracking-wider text-[#A2A8B4]">
-                Recuperación
-              </div>
-              <div
-                className={`mt-0.5 text-lg font-bold leading-none tabular-nums ${
-                  crownMetrics.readinessPct >= 75
-                    ? "text-emerald-300"
-                    : crownMetrics.readinessPct >= 55
-                      ? "text-[#E6C76B]"
-                      : "text-rose-300"
-                }`}
-              >
-                {crownMetrics.readinessPct}%
-              </div>
-            </div>
-            <div className="luxury-card rounded-2xl py-2.5 px-2">
-              <div className="text-[9px] font-semibold uppercase tracking-wider text-[#A2A8B4]">
-                Semana
-              </div>
-              <div className="mt-0.5 text-lg font-bold leading-none tabular-nums text-[#F4F2ED]">
-                {crownMetrics.weekGymDone}/{profile.weekly_goal_gym || 5}
-              </div>
-            </div>
-            <div className="luxury-card rounded-2xl py-2.5 px-2">
-              <div className="text-[9px] font-semibold uppercase tracking-wider text-[#A2A8B4]">
-                Constancia
-              </div>
-              <div className="mt-0.5 text-lg font-bold leading-none tabular-nums text-[#E6C76B]">
-                {crownMetrics.streakDays}d
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* Main Navigation Tabs (Quiet Luxury Pill — Champagne Gold active, zero bright blue) */}
+        {/* 1) Main Navigation Tabs (Top: Modo Gym · Progreso · Salud) */}
         <div
           className={`grid ${isSoloStudent ? "grid-cols-4" : "grid-cols-3"} rounded-full border border-[#24272E] bg-[#131519] p-1 text-xs`}
         >
@@ -1680,6 +1642,7 @@ export default function StudentGymPage() {
           </button>
         </div>
 
+        {/* 2) Objetivo semanal — Opción 2 (4 Micro-Anillos en 1 fila en Modo Gym; gráficas completas en Progreso) */}
         {!loadingData && activeTab === "gym" && (
           <WeeklyProgressCircles
             logs={logs}
@@ -1689,6 +1652,7 @@ export default function StudentGymPage() {
             goalAbs={profile.weekly_goal_abs}
             ringStyle="capsules"
             allowedStyles={["capsules"]}
+            compactMicroRings
             onSavePreferences={updateWeeklyPreferences}
           />
         )}
@@ -1704,6 +1668,44 @@ export default function StudentGymPage() {
             allowedStyles={["rings", "chrono", "orbit"]}
             onSavePreferences={updateWeeklyPreferences}
           />
+        )}
+
+        {/* 3) Crown Trio: Recuperación · Semana · Constancia */}
+        {!loadingData && crownMetrics && (
+          <section className="grid grid-cols-3 gap-2 text-center">
+            <div className="luxury-card rounded-2xl py-2.5 px-2">
+              <div className="text-[9px] font-semibold uppercase tracking-wider text-[#A2A8B4]">
+                Recuperación
+              </div>
+              <div
+                className={`mt-0.5 text-lg font-bold leading-none tabular-nums ${
+                  crownMetrics.readinessPct >= 75
+                    ? "text-emerald-300"
+                    : crownMetrics.readinessPct >= 55
+                      ? "text-[#E6C76B]"
+                      : "text-rose-300"
+                }`}
+              >
+                {crownMetrics.readinessPct}%
+              </div>
+            </div>
+            <div className="luxury-card rounded-2xl py-2.5 px-2">
+              <div className="text-[9px] font-semibold uppercase tracking-wider text-[#A2A8B4]">
+                Semana
+              </div>
+              <div className="mt-0.5 text-lg font-bold leading-none tabular-nums text-[#F4F2ED]">
+                {crownMetrics.weekGymDone}/{profile.weekly_goal_gym || 5}
+              </div>
+            </div>
+            <div className="luxury-card rounded-2xl py-2.5 px-2">
+              <div className="text-[9px] font-semibold uppercase tracking-wider text-[#A2A8B4]">
+                Constancia
+              </div>
+              <div className="mt-0.5 text-lg font-bold leading-none tabular-nums text-[#E6C76B]">
+                {crownMetrics.streakDays}d
+              </div>
+            </div>
+          </section>
         )}
 
         {loadingData ? (

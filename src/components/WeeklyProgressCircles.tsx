@@ -36,6 +36,7 @@ interface WeeklyProgressCirclesProps {
   goalAbs: number;
   ringStyle: WeeklyRingStyle;
   allowedStyles?: WeeklyRingStyle[];
+  compactMicroRings?: boolean;
   readOnly?: boolean;
   onSavePreferences?: (patch: {
     weekly_goal_gym?: number;
@@ -175,6 +176,7 @@ export function WeeklyProgressCircles({
   goalAbs,
   ringStyle,
   allowedStyles,
+  compactMicroRings = false,
   readOnly = false,
   onSavePreferences,
 }: WeeklyProgressCirclesProps) {
@@ -191,6 +193,7 @@ export function WeeklyProgressCircles({
       : availableStyles[0].id
   );
   const [editingGoals, setEditingGoals] = useState(false);
+  const [showCompactMuscles, setShowCompactMuscles] = useState(false);
   const [draftGym, setDraftGym] = useState(goalGym);
   const [draftCardio, setDraftCardio] = useState(goalCardio);
   const [draftAbs, setDraftAbs] = useState(goalAbs);
@@ -255,7 +258,11 @@ export function WeeklyProgressCircles({
 
   if (!summary) {
     return (
-      <section className="rounded-3xl border border-zinc-800 bg-zinc-900/70 p-4 h-44 animate-pulse" />
+      <section
+        className={`rounded-2xl border border-zinc-800 bg-zinc-900/70 p-3 animate-pulse ${
+          compactMicroRings ? "h-24" : "h-44 rounded-3xl p-4"
+        }`}
+      />
     );
   }
 
@@ -279,6 +286,277 @@ export function WeeklyProgressCircles({
   const gymColor = gymMet ? "#34D399" : "#E6C76B";
   const cardioColor = cardioMet ? "#34D399" : "#38BDF8";
   const absColor = absMet ? "#34D399" : "#A78BFA";
+
+  if (compactMicroRings) {
+    const ringCircumference = 2 * Math.PI * 16; // r = 16 -> ~100.53
+    const microItems = [
+      {
+        key: "gym",
+        label: "Gym",
+        valueText: `${summary.gymDaysCount}/${gymGoalSafe}`,
+        pct: Math.min(1, summary.gymDaysCount / gymGoalSafe),
+        color: gymColor,
+        textColor: gymMet ? "#34D399" : "#F4F2ED",
+        onClick: undefined as (() => void) | undefined,
+      },
+      {
+        key: "muscles",
+        label: hasExtra ? `Músc · +${summary.totalExtraSessions}×` : "Músc.",
+        valueText: `${summary.musclesCompletedCount}/6`,
+        pct: Math.min(1, summary.musclesCompletedCount / 6),
+        color: hasExtra ? "#E6C76B" : "#34D399",
+        textColor: hasExtra ? "#E6C76B" : "#34D399",
+        onClick: () => setShowCompactMuscles((v) => !v),
+      },
+      {
+        key: "cardio",
+        label: "Cardio",
+        valueText:
+          cardioGoalSafe > 0
+            ? `${summary.cardioDaysCount}/${cardioGoalSafe}`
+            : `${summary.cardioDaysCount}d`,
+        pct:
+          cardioGoalSafe > 0
+            ? Math.min(1, summary.cardioDaysCount / cardioGoalSafe)
+            : summary.cardioDaysCount > 0
+              ? 1
+              : 0,
+        color: cardioColor,
+        textColor: cardioColor,
+        onClick: undefined as (() => void) | undefined,
+      },
+      {
+        key: "abs",
+        label: "Abs",
+        valueText:
+          absGoalSafe > 0
+            ? `${summary.absDaysCount}/${absGoalSafe}`
+            : `${summary.absDaysCount}d`,
+        pct:
+          absGoalSafe > 0
+            ? Math.min(1, summary.absDaysCount / absGoalSafe)
+            : summary.absDaysCount > 0
+              ? 1
+              : 0,
+        color: absColor,
+        textColor: absColor,
+        onClick: undefined as (() => void) | undefined,
+      },
+    ];
+
+    return (
+      <section className="luxury-card rounded-2xl px-3 py-2.5 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Target className="h-3.5 w-3.5 text-[#E6C76B] shrink-0" />
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#A2A8B4] truncate">
+              Objetivo · {summary.weekRangeLabel}
+            </span>
+          </div>
+          {!readOnly && onSavePreferences && (
+            <button
+              type="button"
+              onClick={() => setEditingGoals((v) => !v)}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold transition ${
+                editingGoals
+                  ? "border-[#E6C76B] bg-[#E6C76B]/20 text-[#E6C76B]"
+                  : "border-[#E6C76B]/35 bg-[#E6C76B]/10 text-[#E6C76B] hover:bg-[#E6C76B]/20"
+              }`}
+            >
+              {editingGoals ? (
+                <X className="h-3 w-3" />
+              ) : (
+                <SlidersHorizontal className="h-2.5 w-2.5" />
+              )}
+              <span>{editingGoals ? "Cerrar" : "Meta"}</span>
+            </button>
+          )}
+        </div>
+
+        {/* 4 Micro-Rings in 1 Horizontal Row */}
+        <div className="grid grid-cols-4 gap-1.5 text-center">
+          {microItems.map((item) => {
+            const dash = Math.max(0, item.pct * ringCircumference);
+            const Wrapper = item.onClick ? "button" : "div";
+            return (
+              <Wrapper
+                key={item.key}
+                {...(item.onClick
+                  ? {
+                      type: "button" as const,
+                      onClick: item.onClick,
+                      title: "Toca para ver músculos trabajados",
+                    }
+                  : {})}
+                className={`flex flex-col items-center gap-0.5 rounded-xl py-0.5 transition ${
+                  item.onClick ? "hover:bg-white/5 cursor-pointer" : ""
+                }`}
+              >
+                <svg viewBox="0 0 42 42" className="h-11 w-11">
+                  <circle
+                    cx="21"
+                    cy="21"
+                    r="16"
+                    fill="none"
+                    stroke="#1E222B"
+                    strokeWidth="3.8"
+                  />
+                  {item.pct > 0 && (
+                    <circle
+                      cx="21"
+                      cy="21"
+                      r="16"
+                      fill="none"
+                      stroke={item.color}
+                      strokeWidth="3.8"
+                      strokeDasharray={`${dash.toFixed(1)} ${ringCircumference.toFixed(1)}`}
+                      strokeLinecap="round"
+                      transform="rotate(-90 21 21)"
+                    />
+                  )}
+                  <text
+                    x="21"
+                    y="24.5"
+                    textAnchor="middle"
+                    fontSize="10"
+                    fontWeight="900"
+                    fill={item.textColor}
+                  >
+                    {item.valueText}
+                  </text>
+                </svg>
+                <span className="text-[9.5px] font-bold text-[#A2A8B4] leading-none">
+                  {item.label}
+                </span>
+              </Wrapper>
+            );
+          })}
+        </div>
+
+        {/* Compact 7-day strip L M M J V S D */}
+        <div className="grid grid-cols-7 gap-1 pt-0.5">
+          {summary.days.map((d) => (
+            <span
+              key={d.dateKey}
+              className={`rounded-full py-1 text-center text-[9.5px] font-extrabold leading-none transition ${
+                d.gymDone
+                  ? gymMet
+                    ? "bg-emerald-400 text-[#0B0C0E]"
+                    : "bg-[#E6C76B] text-[#0B0C0E]"
+                  : d.isToday
+                    ? "border border-[#E6C76B]/65 bg-[#131519] text-[#E6C76B]"
+                    : "bg-[#1A1D24] text-[#6B7280]"
+              }`}
+            >
+              {d.letter}
+            </span>
+          ))}
+        </div>
+
+        {/* Optional expandable muscle tags when tapping the Muscles micro-ring */}
+        {showCompactMuscles && (
+          <div className="flex flex-wrap items-center gap-1 border-t border-[#24272E] pt-2">
+            {summary.muscles.map((m) => (
+              <span
+                key={m.key}
+                className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                  m.isRepeated
+                    ? "border border-[#E6C76B]/50 bg-[#E6C76B]/15 text-[#E6C76B]"
+                    : m.done
+                      ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
+                      : "bg-zinc-900 text-zinc-500"
+                }`}
+              >
+                {m.label}
+                {m.isRepeated ? ` ×${m.daysCount}` : ""}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Inline Editable Weekly Goal Panel */}
+        {editingGoals && !readOnly && (
+          <div className="rounded-2xl border border-[#E6C76B]/35 bg-zinc-950/95 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-bold text-[#E6C76B]">
+                Meta semanal (L M M J V S D)
+              </p>
+              <button
+                type="button"
+                disabled={savingGoals}
+                onClick={handleSaveGoals}
+                className="inline-flex items-center gap-1 rounded-lg bg-[#E6C76B] px-2.5 py-1 text-[11px] font-bold text-[#0B0C0E] hover:bg-[#F0D98E] disabled:opacity-60"
+              >
+                <Check className="h-3 w-3" />
+                <span>{savingGoals ? "Guardando..." : "Guardar"}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+              {[
+                {
+                  label: "Entrenar (días)",
+                  value: draftGym,
+                  min: 1,
+                  max: 7,
+                  accent: "text-emerald-300",
+                  set: setDraftGym,
+                },
+                {
+                  label: "Cardio (días)",
+                  value: draftCardio,
+                  min: 0,
+                  max: 7,
+                  accent: "text-sky-300",
+                  set: setDraftCardio,
+                },
+                {
+                  label: "Abdominales (días)",
+                  value: draftAbs,
+                  min: 0,
+                  max: 7,
+                  accent: "text-violet-300",
+                  set: setDraftAbs,
+                },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900/90 px-2.5 py-1.5"
+                >
+                  <span className={`text-[11px] font-semibold ${item.accent}`}>
+                    {item.label}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        item.set(Math.max(item.min, item.value - 1))
+                      }
+                      className="flex h-6 w-6 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-950 text-xs font-bold text-white hover:border-[#E6C76B]"
+                    >
+                      −
+                    </button>
+                    <span className="w-5 text-center text-xs font-black tabular-nums text-white">
+                      {item.value}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        item.set(Math.min(item.max, item.value + 1))
+                      }
+                      className="flex h-6 w-6 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-950 text-xs font-bold text-white hover:border-[#E6C76B]"
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+    );
+  }
 
   return (
     <section className="hypro-glass rounded-3xl p-3.5 sm:p-4 space-y-3">
