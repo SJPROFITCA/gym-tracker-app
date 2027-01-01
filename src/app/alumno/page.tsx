@@ -16,6 +16,7 @@ import {
   Dumbbell,
   Flag,
   Flame,
+  FlaskConical,
   HeartPulse,
   History,
   Loader2,
@@ -74,8 +75,10 @@ import { PlateCalculatorModal } from "@/components/PlateCalculatorModal";
 import { WarmupCalculatorModal } from "@/components/WarmupCalculatorModal";
 import { StudentAnalyticsPanel } from "@/components/trainer/StudentAnalyticsPanel";
 import { AppleHealthPanel } from "@/components/student/AppleHealthPanel";
+import { AndresLabPanel } from "@/components/student/AndresLabPanel";
 import { StudentOnboardingModal } from "@/components/student/StudentOnboardingModal";
 import { SoloRoutineBuilder } from "@/components/student/SoloRoutineBuilder";
+import { isAndresLabProfile } from "@/lib/andresLabAccess";
 import { WeeklyProgressCircles } from "@/components/WeeklyProgressCircles";
 import { ProgresoProOverview } from "@/components/progress/ProgresoProOverview";
 import { MiniDayBodyMap } from "@/components/MiniBodySilhouette";
@@ -394,7 +397,7 @@ export default function StudentGymPage() {
   } = useProfile();
 
   const [activeTab, setActiveTab] = useState<
-    "gym" | "builder" | "progress" | "health"
+    "gym" | "builder" | "progress" | "health" | "lab"
   >("gym");
   const [editOnboardingOpen, setEditOnboardingOpen] = useState(false);
   const [routines, setRoutines] = useState<RoutineWithBlocks[]>([]);
@@ -1651,6 +1654,7 @@ export default function StudentGymPage() {
 
   const isSoloStudent =
     profile.role === "alumno" && profile.training_mode === "solo";
+  const canAccessAndresLab = isAndresLabProfile(profile);
   const needsOnboarding =
     profile.role === "alumno" && !profile.onboarding_completed;
   const paymentStatus =
@@ -1695,9 +1699,19 @@ export default function StudentGymPage() {
           </div>
         )}
 
-        {/* 1) Main Navigation Tabs (Top: Modo Gym · Progreso · Salud) */}
+        {/* 1) Main Navigation Tabs (Top: Modo Gym · Progreso · Salud · [Lab solo Andrés]) */}
+        {(() => {
+          const tabCount =
+            3 + (isSoloStudent ? 1 : 0) + (canAccessAndresLab ? 1 : 0);
+          const gridClass =
+            tabCount >= 5
+              ? "grid-cols-5"
+              : tabCount === 4
+                ? "grid-cols-4"
+                : "grid-cols-3";
+          return (
         <div
-          className={`grid ${isSoloStudent ? "grid-cols-4" : "grid-cols-3"} rounded-full border border-[#24272E] bg-[#131519] p-1 text-xs`}
+          className={`grid ${gridClass} rounded-full border border-[#24272E] bg-[#131519] p-1 text-xs`}
         >
           <button
             type="button"
@@ -1749,7 +1763,23 @@ export default function StudentGymPage() {
             <Activity className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">Salud</span>
           </button>
+          {canAccessAndresLab && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("lab")}
+              className={`inline-flex items-center justify-center gap-1 rounded-full py-2 font-bold transition ${
+                activeTab === "lab"
+                  ? "bg-[#E6C76B] text-[#0B0C0E]"
+                  : "text-[#E6C76B]/85 hover:text-[#E6C76B]"
+              }`}
+            >
+              <FlaskConical className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Lab</span>
+            </button>
+          )}
         </div>
+          );
+        })()}
 
         {/* 2) Objetivo semanal — Opción 2 (4 Micro-Anillos en 1 fila en Modo Gym; gráficas completas en Progreso) */}
         {!loadingData && activeTab === "gym" && (
@@ -1780,7 +1810,7 @@ export default function StudentGymPage() {
         )}
 
         {/* 3) Crown Trio: Recuperación · Semana · Constancia */}
-        {!loadingData && crownMetrics && (
+        {!loadingData && crownMetrics && activeTab !== "lab" && (
           <section className="grid grid-cols-3 gap-2 text-center">
             <div className="luxury-card rounded-2xl py-2.5 px-2">
               <div className="text-[9px] font-semibold uppercase tracking-wider text-[#A2A8B4]">
@@ -1862,6 +1892,15 @@ export default function StudentGymPage() {
           </div>
         ) : activeTab === "health" ? (
           <AppleHealthPanel profile={profile} onSaved={loadData} />
+        ) : activeTab === "lab" && canAccessAndresLab ? (
+          <AndresLabPanel
+            profile={profile}
+            logs={logs}
+            healthMetrics={healthMetrics}
+            catalog={catalog}
+            onGoToHealthTab={() => setActiveTab("health")}
+            onReloadData={loadData}
+          />
         ) : routines.length === 0 ? (
           <div className="rounded-3xl border border-dashed border-zinc-800 bg-zinc-900/40 p-8 text-center space-y-3">
             <Dumbbell className="mx-auto h-10 w-10 text-zinc-600" />

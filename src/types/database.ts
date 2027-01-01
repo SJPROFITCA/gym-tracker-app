@@ -87,6 +87,7 @@ export interface Profile {
   personal_goal_start_date: string | null;
   personal_goal_target_weight_kg: number | null;
   ui_features?: Partial<UiFeatures> | null;
+  andres_lab?: boolean | null;
   created_at: string;
   updated_at: string;
 }
