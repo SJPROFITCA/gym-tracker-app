@@ -491,6 +491,18 @@ export default function StudentGymPage() {
 
   const [savingExerciseId, setSavingExerciseId] = useState<string | null>(null);
   const [markingWholeRound, setMarkingWholeRound] = useState(false);
+  const [markingWholeCircuit, setMarkingWholeCircuit] = useState(false);
+  const [undoingCircuitBatch, setUndoingCircuitBatch] = useState(false);
+  const [circuitUndoBatch, setCircuitUndoBatch] = useState<{
+    message: string;
+    prevBlockIdx: number;
+    prevRound: number;
+    addedKeys: string[];
+    addedMeta: Record<string, { logId: string; offlineLocalId?: string }>;
+  } | null>(null);
+  const circuitUndoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
   const [roundToast, setRoundToast] = useState<string | null>(null);
 
   // Silent rest timer (NO sound per user preference)
@@ -914,7 +926,8 @@ export default function StudentGymPage() {
   async function saveExerciseSet(
     ex: BlockExercise,
     block: BlockWithExercises,
-    roundNum: number
+    roundNum: number,
+    sessionIdOverride?: string
   ) {
     if (!profile || !activeRoutine) return null;
     const key = setKey(block.id, roundNum, ex.id);
@@ -931,7 +944,7 @@ export default function StudentGymPage() {
     const rpeVal = rpeByEx[ex.id] ?? null;
     const noteVal = noteByEx[ex.id]?.trim() || null;
 
-    const activeSessionId = sessionId || crypto.randomUUID();
+    const activeSessionId = sessionIdOverride || sessionId || crypto.randomUUID();
     if (!sessionId) setSessionId(activeSessionId);
 
     // Check PR against historical best before updating logs
@@ -1228,16 +1241,23 @@ export default function StudentGymPage() {
   }
 
   async function handleMarkWholeRoundDone() {
-    if (!activeBlock || markingWholeRound) return;
+    if (!activeBlock || markingWholeRound || markingWholeCircuit) return;
     clearTransitionTimer();
     setMarkingWholeRound(true);
     try {
+      const batchSessionId = sessionId || crypto.randomUUID();
+      if (!sessionId) setSessionId(batchSessionId);
       const nextCompleted = { ...completedSetsRef.current };
       const nextMeta = { ...completedSetMetaRef.current };
       for (const ex of activeBlock.block_exercises) {
         const key = setKey(activeBlock.id, currentRound, ex.id);
         if (!nextCompleted[key]) {
-          const res = await saveExerciseSet(ex, activeBlock, currentRound);
+          const res = await saveExerciseSet(
+            ex,
+            activeBlock,
+            currentRound,
+            batchSessionId
+          );
           if (res) {
             nextCompleted[res.key] = true;
             if (res.logId) {
@@ -1256,6 +1276,216 @@ export default function StudentGymPage() {
       advanceAfterRoundDone(activeBlock, currentRound, nextCompleted);
     } finally {
       setMarkingWholeRound(false);
+    }
+  }
+
+  function clearCircuitUndoTimer() {
+    if (circuitUndoTimerRef.current) {
+      clearTimeout(circuitUndoTimerRef.current);
+      circuitUndoTimerRef.current = null;
+    }
+  }
+
+  async function handleMarkWholeCircuitDone() {
+    if (
+      !activeBlock ||
+      !activeRoutine ||
+      markingWholeRound ||
+      markingWholeCircuit ||
+      undoingCircuitBatch
+    ) {
+      return;
+    }
+    clearTransitionTimer();
+    clearCircuitUndoTimer();
+    setMarkingWholeCircuit(true);
+
+    const prevBlockIdx = activeBlockIdx;
+    const prevRound = currentRound;
+    const targetBlock = activeBlock;
+
+    try {
+      const batchSessionId = sessionId || crypto.randomUUID();
+      if (!sessionId) setSessionId(batchSessionId);
+
+      const missingTasks: Array<{ ex: BlockExercise; roundNum: number }> = [];
+      for (let r = 1; r <= targetBlock.rounds; r++) {
+        for (const ex of targetBlock.block_exercises) {
+          const key = setKey(targetBlock.id, r, ex.id);
+          if (!completedSetsRef.current[key]) {
+            missingTasks.push({ ex, roundNum: r });
+          }
+        }
+      }
+
+      if (missingTasks.length === 0) return;
+
+      const results = await Promise.all(
+        missingTasks.map((t) =>
+          saveExerciseSet(t.ex, targetBlock, t.roundNum, batchSessionId)
+        )
+      );
+
+      const nextCompleted = { ...completedSetsRef.current };
+      const nextMeta = { ...completedSetMetaRef.current };
+      const addedKeys: string[] = [];
+      const addedMeta: Record<
+        string,
+        { logId: string; offlineLocalId?: string }
+      > = {};
+
+      for (const res of results) {
+        if (!res) continue;
+        nextCompleted[res.key] = true;
+        addedKeys.push(res.key);
+        if (res.logId) {
+          const entry = {
+            logId: res.logId,
+            offlineLocalId: res.offlineLocalId,
+          };
+          nextMeta[res.key] = entry;
+          addedMeta[res.key] = entry;
+        }
+      }
+
+      completedSetsRef.current = nextCompleted;
+      completedSetMetaRef.current = nextMeta;
+      setCompletedSets(nextCompleted);
+      setCompletedSetMeta(nextMeta);
+
+      // Jump straight to the next incomplete circuit (or highlight Cardio/Abs closing)
+      const nextBlockIdx = activeRoutine.routine_blocks.findIndex((b, idx) => {
+        if (idx === prevBlockIdx) return false;
+        if (b.block_exercises.length === 0) return false;
+        for (let r = 1; r <= b.rounds; r++) {
+          const done = b.block_exercises.every((item) =>
+            Boolean(nextCompleted[setKey(b.id, r, item.id)])
+          );
+          if (!done) return true;
+        }
+        return false;
+      });
+
+      let toastMessage = "";
+      if (nextBlockIdx !== -1) {
+        const nextBlock = activeRoutine.routine_blocks[nextBlockIdx];
+        let nextBlockFirstPending = 1;
+        for (let r = 1; r <= nextBlock.rounds; r++) {
+          const done = nextBlock.block_exercises.every((item) =>
+            Boolean(nextCompleted[setKey(nextBlock.id, r, item.id)])
+          );
+          if (!done) {
+            nextBlockFirstPending = r;
+            break;
+          }
+        }
+        setActiveBlockIdx(nextBlockIdx);
+        setCurrentRound(nextBlockFirstPending);
+        setRoundToast(null);
+        toastMessage = `⚡ ${targetBlock.name} (${targetBlock.rounds}/${targetBlock.rounds}) listo → Directo a ${nextBlock.name}`;
+      } else {
+        setCurrentRound(targetBlock.rounds);
+        const hasPrescribedAbs = Boolean(
+          activeRoutine.finisher_abs &&
+            activeRoutine.finisher_abs.exercises.length > 0
+        );
+        const absDoneNow = hasPrescribedAbs
+          ? activeRoutine.finisher_abs!.exercises.every(
+              (ae) => completedAbsMap[ae.id]
+            )
+          : freeAbsDone;
+        const hasPendingCardio = !cardioDone;
+        const hasPendingAbs = !absDoneNow;
+
+        if (hasPendingCardio || hasPendingAbs) {
+          toastMessage = `⚡ ¡Todos los circuitos completos! Te espera el cierre abajo.`;
+          transitionTimerRef.current = setTimeout(() => {
+            transitionTimerRef.current = null;
+            document
+              .getElementById("cierre-opcional")
+              ?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }, 420);
+        } else {
+          toastMessage = `⚡ ¡Todos los circuitos completados (${targetBlock.rounds}/${targetBlock.rounds})!`;
+          setShowSummary(true);
+        }
+      }
+
+      setCircuitUndoBatch({
+        message: toastMessage,
+        prevBlockIdx,
+        prevRound,
+        addedKeys,
+        addedMeta,
+      });
+      circuitUndoTimerRef.current = setTimeout(() => {
+        circuitUndoTimerRef.current = null;
+        setCircuitUndoBatch(null);
+      }, 6000);
+    } finally {
+      setMarkingWholeCircuit(false);
+    }
+  }
+
+  async function handleUndoWholeCircuit() {
+    if (!circuitUndoBatch || undoingCircuitBatch) return;
+    const batch = circuitUndoBatch;
+    clearTransitionTimer();
+    clearCircuitUndoTimer();
+    setUndoingCircuitBatch(true);
+
+    try {
+      const onlineIdsToDelete: string[] = [];
+      const allDeletedIds = new Set<string>();
+
+      for (const meta of Object.values(batch.addedMeta)) {
+        if (meta.offlineLocalId) {
+          const remaining = removeOfflineLog(meta.offlineLocalId);
+          setOfflineCount(remaining.length);
+        } else if (meta.logId && !meta.logId.startsWith("offline-")) {
+          onlineIdsToDelete.push(meta.logId);
+        }
+        if (meta.logId) allDeletedIds.add(meta.logId);
+      }
+
+      if (onlineIdsToDelete.length > 0) {
+        const supabase = createClient();
+        await supabase
+          .from("workout_logs")
+          .delete()
+          .in("id", onlineIdsToDelete);
+      }
+
+      if (allDeletedIds.size > 0) {
+        setLogs((prev) => prev.filter((l) => !allDeletedIds.has(l.id)));
+        setSessionLogs((prev) => prev.filter((l) => !allDeletedIds.has(l.id)));
+      }
+
+      const nextCompleted = { ...completedSetsRef.current };
+      const nextMeta = { ...completedSetMetaRef.current };
+      for (const k of batch.addedKeys) {
+        delete nextCompleted[k];
+        delete nextMeta[k];
+      }
+      completedSetsRef.current = nextCompleted;
+      completedSetMetaRef.current = nextMeta;
+      setCompletedSets(nextCompleted);
+      setCompletedSetMeta(nextMeta);
+
+      setPrKeys((prev) => {
+        const next = { ...prev };
+        for (const k of batch.addedKeys) delete next[k];
+        return next;
+      });
+
+      setShowSummary(false);
+      setActiveBlockIdx(batch.prevBlockIdx);
+      setCurrentRound(batch.prevRound);
+      setCircuitUndoBatch(null);
+      setRoundToast("Circuito revertido — tus vueltas volvieron como estaban.");
+      setTimeout(() => setRoundToast(null), 2200);
+    } finally {
+      setUndoingCircuitBatch(false);
     }
   }
 
@@ -1282,11 +1512,15 @@ export default function StudentGymPage() {
       }
     }
     setRoundToast(null);
+    clearCircuitUndoTimer();
+    setCircuitUndoBatch(null);
     setShowSummary(true);
   }
 
   function handleResetSession() {
     clearTransitionTimer();
+    clearCircuitUndoTimer();
+    setCircuitUndoBatch(null);
     if (activeRoutine) {
       resetAfterByRoutineRef.current[activeRoutine.id] = Date.now();
       if (finalizedRoutinesRef.current[activeRoutine.id]) {
@@ -1651,6 +1885,28 @@ export default function StudentGymPage() {
     activeRoutine && activeBlockIdx + 1 < activeRoutine.routine_blocks.length
       ? activeRoutine.routine_blocks[activeBlockIdx + 1]
       : null;
+
+  const pendingRoundsInActiveBlock: number[] = [];
+  if (activeBlock && activeBlock.block_exercises.length > 0) {
+    for (let r = 1; r <= activeBlock.rounds; r++) {
+      if (!isRoundCompleted(activeBlock, r)) {
+        pendingRoundsInActiveBlock.push(r);
+      }
+    }
+  }
+  const showWholeCircuitBtn = Boolean(
+    activeBlock &&
+      activeBlock.rounds > 1 &&
+      pendingRoundsInActiveBlock.length > 1
+  );
+  const wholeCircuitTargetLabel = nextBlockPreview
+    ? `Circ. ${activeBlockIdx + 2}`
+    : "Cierre";
+  const wholeCircuitSubLabel = activeBlock
+    ? pendingRoundsInActiveBlock.length === activeBlock.rounds
+      ? `${activeBlock.rounds}/${activeBlock.rounds} corridas → ${wholeCircuitTargetLabel}`
+      : `V${pendingRoundsInActiveBlock[0]}–V${pendingRoundsInActiveBlock[pendingRoundsInActiveBlock.length - 1]} → ${wholeCircuitTargetLabel}`
+    : "";
 
   const isSoloStudent =
     profile.role === "alumno" && profile.training_mode === "solo";
@@ -2313,22 +2569,69 @@ export default function StudentGymPage() {
                     })}
                   </div>
 
-                  {/* 3) Primary Solid Gold Action CTA — unmistakable vs Circuit Tabs & Peek Link */}
-                  {!currentRoundAlreadyDone &&
-                    activeBlock.block_exercises.length > 0 && (
-                      <button
-                        type="button"
-                        disabled={markingWholeRound}
-                        onClick={handleMarkWholeRoundDone}
-                        className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#E6C76B] px-4 py-3 text-xs sm:text-sm font-black uppercase tracking-wide text-[#0B0C0E] shadow-[0_8px_22px_rgba(230,199,107,0.28)] hover:bg-[#F0D98E] active:scale-[0.99] disabled:opacity-60 transition"
+                  {/* 3) Primary Action CTA — Option A: Side-by-side (Single Vuelta + Whole Circuit) */}
+                  {activeBlock.block_exercises.length > 0 &&
+                    (!currentRoundAlreadyDone || showWholeCircuitBtn) && (
+                      <div
+                        className={
+                          !currentRoundAlreadyDone && showWholeCircuitBtn
+                            ? "grid grid-cols-[1.18fr_1fr] gap-2"
+                            : "block"
+                        }
                       >
-                        {markingWholeRound ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <CheckCheck className="h-4 w-4 stroke-[2.75]" />
+                        {!currentRoundAlreadyDone && (
+                          <button
+                            type="button"
+                            disabled={
+                              markingWholeRound ||
+                              markingWholeCircuit ||
+                              undoingCircuitBatch
+                            }
+                            onClick={handleMarkWholeRoundDone}
+                            className="flex w-full items-center justify-center gap-1.5 rounded-2xl bg-[#E6C76B] px-3 py-3 text-xs sm:text-sm font-black uppercase tracking-wide text-[#0B0C0E] shadow-[0_8px_22px_rgba(230,199,107,0.28)] hover:bg-[#F0D98E] active:scale-[0.98] disabled:opacity-60 transition"
+                          >
+                            {markingWholeRound ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <CheckCheck className="h-4 w-4 stroke-[2.75] shrink-0" />
+                            )}
+                            <span>
+                              {showWholeCircuitBtn
+                                ? `Marcar V${currentRound} ✓`
+                                : `Marcar Vuelta ${currentRound} completa ✓`}
+                            </span>
+                          </button>
                         )}
-                        <span>Marcar Vuelta {currentRound} completa ✓</span>
-                      </button>
+
+                        {showWholeCircuitBtn && (
+                          <button
+                            type="button"
+                            disabled={
+                              markingWholeRound ||
+                              markingWholeCircuit ||
+                              undoingCircuitBatch
+                            }
+                            onClick={handleMarkWholeCircuitDone}
+                            className="flex w-full flex-col items-center justify-center rounded-2xl border border-emerald-400/55 bg-emerald-500/15 px-2.5 py-2 text-center text-emerald-200 hover:bg-emerald-500/25 active:scale-[0.98] disabled:opacity-60 transition"
+                          >
+                            <span className="inline-flex items-center gap-1 text-xs font-extrabold leading-tight">
+                              {markingWholeCircuit ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Zap className="h-3.5 w-3.5 fill-emerald-300 text-emerald-300 shrink-0" />
+                              )}
+                              <span>
+                                {markingWholeCircuit
+                                  ? "Guardando..."
+                                  : "Todo el circ."}
+                              </span>
+                            </span>
+                            <span className="mt-0.5 text-[10px] font-semibold text-emerald-300/90 leading-tight truncate max-w-full">
+                              {wholeCircuitSubLabel}
+                            </span>
+                          </button>
+                        )}
+                      </div>
                     )}
 
                   {/* Completed Day / Completed Circuit Status Banner */}
@@ -3781,6 +4084,30 @@ export default function StudentGymPage() {
           </div>
         </div>
       )}
+      {/* Floating Undo Toast for "Todo el circuito (3/3)" */}
+      {circuitUndoBatch && (
+        <div className="fixed inset-x-3 bottom-4 z-50 mx-auto max-w-md">
+          <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-emerald-400/60 bg-[#0B1F19]/95 px-3.5 py-3 shadow-[0_14px_38px_rgba(0,0,0,0.75)] backdrop-blur-md">
+            <p className="text-xs font-bold text-emerald-100 leading-snug">
+              {circuitUndoBatch.message}
+            </p>
+            <button
+              type="button"
+              disabled={undoingCircuitBatch}
+              onClick={handleUndoWholeCircuit}
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-white/20 bg-white/10 px-2.5 py-1.5 text-[11px] font-extrabold text-white hover:bg-white/20 active:scale-95 disabled:opacity-60 transition"
+            >
+              {undoingCircuitBatch ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Undo2 className="h-3.5 w-3.5" />
+              )}
+              <span>Deshacer</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Student Initial Onboarding / Profile Editor Modal */}
       <StudentOnboardingModal
         open={needsOnboarding || editOnboardingOpen}
