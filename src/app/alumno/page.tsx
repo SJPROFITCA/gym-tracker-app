@@ -640,7 +640,7 @@ export default function StudentGymPage() {
           .select("*")
           .eq("student_id", profileId)
           .order("measured_at", { ascending: false })
-          .limit(120),
+          .limit(366),
         supabase
           .from("exercise_catalog")
           .select("*")

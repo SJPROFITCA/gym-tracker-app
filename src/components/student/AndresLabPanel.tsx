@@ -7,18 +7,22 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Compass,
+  Copy,
   Dumbbell,
   Flame,
   FlaskConical,
   HeartPulse,
   Loader2,
   Lock,
+  Moon,
   Send,
   ShieldAlert,
   Sparkles,
   Trash2,
+  TrendingUp,
   Utensils,
   Watch,
 } from "lucide-react";
@@ -153,8 +157,31 @@ export function AndresLabPanel({
   >("daily");
   const [nowDate, setNowDate] = useState<Date | null>(null);
   const [showWatchHelp, setShowWatchHelp] = useState(false);
+  const [showWatchHistory, setShowWatchHistory] = useState(true);
+  const [copiedSyncField, setCopiedSyncField] = useState<"url" | "token" | null>(
+    null
+  );
+  const [syncOrigin, setSyncOrigin] = useState(
+    "https://gym-tracker-app-bice.vercel.app"
+  );
 
-  // ---------------- Apple Watch live biometrics ----------------
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      setSyncOrigin(window.location.origin);
+    }
+  }, []);
+
+  async function copySyncText(text: string, field: "url" | "token") {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedSyncField(field);
+      setTimeout(() => setCopiedSyncField(null), 2000);
+    } catch {
+      // ignore clipboard restrictions
+    }
+  }
+
+  // ---------------- Apple Watch live biometrics + 30d/365d trends ----------------
   const latestBio = useMemo(() => {
     const findVal = <K extends keyof HealthMetric>(key: K) => {
       for (const h of healthMetrics) {
@@ -162,14 +189,117 @@ export function AndresLabPanel({
       }
       return null;
     };
+    const avgOf = (vals: number[]) =>
+      vals.length > 0
+        ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10
+        : null;
+
+    const last30 = healthMetrics.slice(0, 30);
+    const last14Asc = [...healthMetrics.slice(0, 14)].reverse();
+
+    const sleep30 = last30
+      .map((h) => h.sleep_hours)
+      .filter((v): v is number => v !== null && v !== undefined && v >= 3.5);
+    const rhr30 = last30
+      .map((h) => h.resting_heart_rate)
+      .filter((v): v is number => v !== null && v !== undefined);
+    const hrv30 = last30
+      .map((h) => h.hrv_ms)
+      .filter((v): v is number => v !== null && v !== undefined);
+    const steps30 = last30
+      .map((h) => h.steps)
+      .filter((v): v is number => v !== null && v !== undefined);
+
+    const allWeights = healthMetrics
+      .map((h) => h.weight_kg)
+      .filter((v): v is number => v !== null && v !== undefined && v > 40 && v < 150);
+    const allFats = healthMetrics
+      .map((h) => h.body_fat_pct)
+      .filter((v): v is number => v !== null && v !== undefined && v > 5 && v < 50);
+    const allLeans = healthMetrics
+      .map((h) => h.muscle_mass_kg)
+      .filter((v): v is number => v !== null && v !== undefined && v > 25 && v < 100);
+    const allVo2 = healthMetrics
+      .map((h) => h.vo2_max)
+      .filter((v): v is number => v !== null && v !== undefined);
+
+    const sleepHours = findVal("sleep_hours") as number | null;
+    const restingHr = findVal("resting_heart_rate") as number | null;
+    const hrvMs = findVal("hrv_ms") as number | null;
+    const weightKg = findVal("weight_kg") as number | null;
+    const bodyFatPct = findVal("body_fat_pct") as number | null;
+    const muscleMassKg = findVal("muscle_mass_kg") as number | null;
+    const vo2Max = findVal("vo2_max") as number | null;
+    const steps = findVal("steps") as number | null;
+    const activeKcal = findVal("active_energy_kcal") as number | null;
+
+    const avgSleep30 = avgOf(sleep30);
+    const avgRhr30 = avgOf(rhr30);
+    const avgHrv30 = avgOf(hrv30);
+    const avgSteps30 =
+      steps30.length > 0
+        ? Math.round(steps30.reduce((a, b) => a + b, 0) / steps30.length)
+        : null;
+    const pctUnder6h30 =
+      sleep30.length > 0
+        ? Math.round(
+            (sleep30.filter((h) => h < 6).length / sleep30.length) * 100
+          )
+        : null;
+    const avgVo2Year = avgOf(allVo2);
+    const peakWeightYear = allWeights.length > 0 ? Math.max(...allWeights) : null;
+    const peakFatYear = allFats.length > 0 ? Math.max(...allFats) : null;
+    const peakLeanYear = allLeans.length > 0 ? Math.max(...allLeans) : null;
+
+    // Simple evidence-based readiness status vs personal 30d baseline
+    let readinessLabel: "Óptima" | "Moderada" | "Fatiga" | "Sin datos" =
+      "Sin datos";
+    let readinessTone: "emerald" | "amber" | "rose" | "zinc" = "zinc";
+    if (hrvMs !== null || sleepHours !== null || restingHr !== null) {
+      let score = 0;
+      if (sleepHours !== null) score += sleepHours >= 7 ? 2 : sleepHours >= 6 ? 1 : -1;
+      if (hrvMs !== null && avgHrv30 !== null) {
+        score += hrvMs >= avgHrv30 ? 2 : hrvMs >= avgHrv30 * 0.8 ? 0 : -2;
+      }
+      if (restingHr !== null && avgRhr30 !== null) {
+        score += restingHr <= avgRhr30 ? 1 : restingHr <= avgRhr30 + 4 ? 0 : -1;
+      }
+      if (score >= 3) {
+        readinessLabel = "Óptima";
+        readinessTone = "emerald";
+      } else if (score >= 0) {
+        readinessLabel = "Moderada";
+        readinessTone = "amber";
+      } else {
+        readinessLabel = "Fatiga";
+        readinessTone = "rose";
+      }
+    }
+
     return {
-      sleepHours: findVal("sleep_hours") as number | null,
-      restingHr: findVal("resting_heart_rate") as number | null,
-      hrvMs: findVal("hrv_ms") as number | null,
-      weightKg: findVal("weight_kg") as number | null,
-      vo2Max: findVal("vo2_max") as number | null,
-      steps: findVal("steps") as number | null,
+      totalDays: healthMetrics.length,
+      sleepHours,
+      restingHr,
+      hrvMs,
+      weightKg,
+      bodyFatPct,
+      muscleMassKg,
+      vo2Max,
+      steps,
+      activeKcal,
       lastMeasuredAt: healthMetrics[0]?.measured_at ?? null,
+      avgSleep30,
+      avgRhr30,
+      avgHrv30,
+      avgSteps30,
+      pctUnder6h30,
+      avgVo2Year,
+      peakWeightYear,
+      peakFatYear,
+      peakLeanYear,
+      readinessLabel,
+      readinessTone,
+      last14Asc,
     };
   }, [healthMetrics]);
 
@@ -773,26 +903,45 @@ export function AndresLabPanel({
 
   return (
     <div className="space-y-4">
-      {/* Apple Watch Live Biometrics Header Strip */}
+      {/* Apple Watch Live Biometrics Header + Expandable Real History Dashboard */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between px-1 text-[11px]">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 px-1 text-[11px]">
           <span className="inline-flex items-center gap-1.5 font-bold text-[#F4F2ED]">
             <Watch className="h-3.5 w-3.5 text-[#E6C76B]" />
-            <span>Datos Apple Watch</span>
+            <span>Apple Watch</span>
+            {latestBio.totalDays > 0 && (
+              <span className="rounded-full border border-emerald-500/35 bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300 tabular-nums">
+                {latestBio.totalDays}d
+              </span>
+            )}
             <span className="rounded-full border border-[#E6C76B]/35 bg-[#E6C76B]/10 px-2 py-0.5 text-[9px] font-bold text-[#E6C76B]">
               <Lock className="mr-0.5 inline h-2.5 w-2.5" />
               Solo Andrés
             </span>
           </span>
-          <button
-            type="button"
-            onClick={() => setShowWatchHelp((v) => !v)}
-            className="text-[10px] font-bold text-sky-300 hover:text-sky-200"
-          >
-            {latestBio.lastMeasuredAt
-              ? "Sincronizado ✓ · Ajustar"
-              : "Conectar Apple Watch ›"}
-          </button>
+          <div className="flex items-center gap-2">
+            {latestBio.totalDays > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowWatchHistory((v) => !v)}
+                className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#E6C76B] hover:text-[#F0D98E]"
+              >
+                <span>{showWatchHistory ? "Ocultar historial" : "Ver historial"}</span>
+                <ChevronDown
+                  className={`h-3 w-3 transition-transform ${
+                    showWatchHistory ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowWatchHelp((v) => !v)}
+              className="text-[10px] font-bold text-sky-300 hover:text-sky-200"
+            >
+              {latestBio.lastMeasuredAt ? "Sync iPhone ▾" : "Conectar iPhone ›"}
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-4 gap-1.5 rounded-2xl border border-[#24272E] bg-[#131519] p-2.5 text-center">
@@ -832,26 +981,292 @@ export function AndresLabPanel({
           </div>
         </div>
 
+        {/* Full Real Apple Watch History & Trends Panel inside Lab */}
+        {showWatchHistory && latestBio.totalDays > 0 && (
+          <div className="rounded-2xl border border-[#24272E] bg-[#111318] p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#E6C76B]">
+                  Biometría Real Apple Watch · {latestBio.totalDays} días cargados
+                </p>
+                <p className="text-[10px] text-zinc-400">
+                  Última lectura:{" "}
+                  {latestBio.lastMeasuredAt
+                    ? latestBio.lastMeasuredAt.slice(0, 10)
+                    : "—"}
+                </p>
+              </div>
+              <span
+                className={`rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold ${
+                  latestBio.readinessTone === "emerald"
+                    ? "border-emerald-400/50 bg-emerald-500/15 text-emerald-300"
+                    : latestBio.readinessTone === "amber"
+                      ? "border-amber-400/50 bg-amber-500/15 text-amber-300"
+                      : latestBio.readinessTone === "rose"
+                        ? "border-rose-400/50 bg-rose-500/15 text-rose-300"
+                        : "border-zinc-700 bg-zinc-800 text-zinc-300"
+                }`}
+              >
+                Readiness hoy: {latestBio.readinessLabel}
+              </span>
+            </div>
+
+            {/* Extended Metrics Grid (Real 30d & 365d data) */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+              <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-2">
+                <p className="text-[9px] font-bold uppercase text-zinc-500">
+                  Grasa / Masa Magra
+                </p>
+                <p className="mt-0.5 font-black text-white tabular-nums">
+                  {latestBio.bodyFatPct != null
+                    ? `${latestBio.bodyFatPct.toFixed(1)}%`
+                    : "—"}{" "}
+                  ·{" "}
+                  <span className="text-emerald-300">
+                    {latestBio.muscleMassKg != null
+                      ? `${latestBio.muscleMassKg.toFixed(1)} kg`
+                      : "—"}
+                  </span>
+                </p>
+                {latestBio.peakWeightYear != null &&
+                  latestBio.weightKg != null &&
+                  latestBio.peakWeightYear - latestBio.weightKg > 0.5 && (
+                    <p className="text-[9px] text-emerald-400">
+                      -{(latestBio.peakWeightYear - latestBio.weightKg).toFixed(1)} kg vs pico año
+                    </p>
+                  )}
+              </div>
+
+              <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-2">
+                <p className="text-[9px] font-bold uppercase text-zinc-500">
+                  VO2 Max
+                </p>
+                <p className="mt-0.5 font-black text-sky-300 tabular-nums">
+                  {latestBio.vo2Max != null ? latestBio.vo2Max.toFixed(1) : "—"}
+                  {latestBio.avgVo2Year != null && (
+                    <span className="ml-1 text-[10px] font-semibold text-zinc-400">
+                      (año {latestBio.avgVo2Year.toFixed(1)})
+                    </span>
+                  )}
+                </p>
+                <p className="text-[9px] text-zinc-500">
+                  Meta Z2: {karvonen.z2Low}–{karvonen.z2High} lpm
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-2">
+                <p className="text-[9px] font-bold uppercase text-zinc-500">
+                  Sueño 30d
+                </p>
+                <p className="mt-0.5 font-black text-white tabular-nums">
+                  {latestBio.avgSleep30 != null
+                    ? `${latestBio.avgSleep30.toFixed(1)}h prom.`
+                    : "—"}
+                </p>
+                <p className="text-[9px] text-amber-300">
+                  {latestBio.pctUnder6h30 != null
+                    ? `${latestBio.pctUnder6h30}% noches < 6h`
+                    : "Meta ≥ 7.0h"}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-2">
+                <p className="text-[9px] font-bold uppercase text-zinc-500">
+                  Basal 30d
+                </p>
+                <p className="mt-0.5 font-black text-white tabular-nums">
+                  {latestBio.avgHrv30 != null
+                    ? `${Math.round(latestBio.avgHrv30)} ms`
+                    : "—"}{" "}
+                  ·{" "}
+                  {latestBio.avgRhr30 != null
+                    ? `${Math.round(latestBio.avgRhr30)} lpm`
+                    : "—"}
+                </p>
+                <p className="text-[9px] text-zinc-400">
+                  Pasos:{" "}
+                  {latestBio.avgSteps30 != null
+                    ? `${latestBio.avgSteps30.toLocaleString()}/d`
+                    : "—"}
+                </p>
+              </div>
+            </div>
+
+            {/* 14-Day Compact Real Bars: Sleep & HRV */}
+            {latestBio.last14Asc.length > 0 && (
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="rounded-xl border border-zinc-800/70 bg-zinc-950/60 p-2.5">
+                  <div className="mb-1.5 flex items-center justify-between text-[10px]">
+                    <span className="inline-flex items-center gap-1 font-bold text-zinc-300">
+                      <Moon className="h-3 w-3 text-emerald-300" />
+                      Sueño (14d)
+                    </span>
+                    <span className="text-[9px] text-zinc-500">Meta 7h</span>
+                  </div>
+                  <div className="flex h-11 items-end gap-1">
+                    {latestBio.last14Asc.map((h) => {
+                      const val = h.sleep_hours ?? 0;
+                      const pct = Math.min(100, Math.round((val / 9) * 100));
+                      const barColor =
+                        val === 0
+                          ? "bg-zinc-800/60"
+                          : val >= 7
+                            ? "bg-emerald-400"
+                            : val >= 6
+                              ? "bg-[#E6C76B]"
+                              : "bg-rose-400/85";
+                      return (
+                        <div
+                          key={h.measured_at}
+                          title={`${h.measured_at.slice(5, 10)}: ${val ? val.toFixed(1) + "h" : "sin lectura"}`}
+                          className="flex-1 flex flex-col justify-end h-full"
+                        >
+                          <div
+                            className={`w-full rounded-t-sm ${barColor}`}
+                            style={{ height: `${Math.max(val ? 14 : 6, pct)}%` }}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-zinc-800/70 bg-zinc-950/60 p-2.5">
+                  <div className="mb-1.5 flex items-center justify-between text-[10px]">
+                    <span className="inline-flex items-center gap-1 font-bold text-zinc-300">
+                      <TrendingUp className="h-3 w-3 text-sky-300" />
+                      HRV ms (14d)
+                    </span>
+                    <span className="text-[9px] text-zinc-500">
+                      Base {latestBio.avgHrv30 ? Math.round(latestBio.avgHrv30) : 35}
+                    </span>
+                  </div>
+                  <div className="flex h-11 items-end gap-1">
+                    {latestBio.last14Asc.map((h) => {
+                      const val = h.hrv_ms ?? 0;
+                      const base = latestBio.avgHrv30 ?? 35;
+                      const pct = Math.min(100, Math.round((val / 65) * 100));
+                      const barColor =
+                        val === 0
+                          ? "bg-zinc-800/60"
+                          : val >= base
+                            ? "bg-sky-400"
+                            : val >= base * 0.78
+                              ? "bg-[#E6C76B]"
+                              : "bg-rose-400/85";
+                      return (
+                        <div
+                          key={h.measured_at}
+                          title={`${h.measured_at.slice(5, 10)}: ${val ? Math.round(val) + " ms" : "sin lectura"}`}
+                          className="flex-1 flex flex-col justify-end h-full"
+                        >
+                          <div
+                            className={`w-full rounded-t-sm ${barColor}`}
+                            style={{ height: `${Math.max(val ? 14 : 6, pct)}%` }}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Real Scientific Insights Banner */}
+            <div className="rounded-xl border border-[#E6C76B]/25 bg-[#E6C76B]/8 px-3 py-2 text-[11px] text-zinc-200 space-y-1">
+              <p className="font-bold text-[#E6C76B]">
+                Calibración automática activa con tu Apple Watch:
+              </p>
+              <p className="text-[10.5px] text-zinc-300 leading-relaxed">
+                • Proteína objetivo ISSN 2026:{" "}
+                <strong className="text-white">
+                  {dailyTotals.protTargetLow}–
+                  {dailyTotals.protTargetHigh} g/día
+                </strong>{" "}
+                (para preservar/recuperar masa magra).
+                {latestBio.pctUnder6h30 != null && latestBio.pctUnder6h30 >= 35
+                  ? ` • Alerta sueño: ${latestBio.pctUnder6h30}% de tus noches recientes están bajo 6h — priorizar ≥7h dispara recuperación y HRV.`
+                  : ""}
+              </p>
+            </div>
+          </div>
+        )}
+
         {showWatchHelp && (
-          <div className="rounded-2xl border border-sky-500/35 bg-sky-950/20 p-3.5 text-xs text-zinc-200 space-y-2">
+          <div className="rounded-2xl border border-sky-500/35 bg-sky-950/25 p-3.5 text-xs text-zinc-200 space-y-2.5">
             <p className="font-bold text-sky-300">
-              Cómo conectar tu Apple Watch a Laboratorio Andrés:
+              Sincronización automática desde iPhone (sin volver a pasar ZIPs):
             </p>
             <p className="text-[11px] text-zinc-300 leading-relaxed">
-              Toda la data que subas en tu pestaña <strong>Salud</strong> (manual,
-              archivo JSON/CSV o automático con <em>Health Auto Export</em> /{" "}
-              <em>Atajos de iPhone</em>) alimenta automáticamente tu{" "}
-              <strong>Zona 2 Karvonen</strong>, tu <strong>readiness</strong> del
-              planificador, tus <strong>macros en g/kg</strong> y la{" "}
-              <strong>auditoría semanal</strong>.
+              Configúralo una sola vez con <strong>Health Auto Export</strong>{" "}
+              (recomendado, automático en segundo plano) o con la app nativa{" "}
+              <strong>Atajos (Shortcuts)</strong> de tu iPhone usando estos dos
+              datos:
             </p>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/80 px-2.5 py-2">
+                <div className="min-w-0">
+                  <p className="text-[9px] font-bold uppercase text-zinc-500">
+                    URL Endpoint (POST JSON)
+                  </p>
+                  <p className="truncate font-mono text-[10.5px] text-sky-200">
+                    {`${syncOrigin}/api/health-sync`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    copySyncText(`${syncOrigin}/api/health-sync`, "url")
+                  }
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-zinc-800 px-2 py-1 text-[10px] font-bold text-white hover:bg-zinc-700"
+                >
+                  {copiedSyncField === "url" ? (
+                    <Check className="h-3 w-3 text-emerald-400" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                  <span>{copiedSyncField === "url" ? "Copiado" : "Copiar"}</span>
+                </button>
+              </div>
+              {profile.health_sync_token && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/80 px-2.5 py-2">
+                  <div className="min-w-0">
+                    <p className="text-[9px] font-bold uppercase text-zinc-500">
+                      Header Authorization
+                    </p>
+                    <p className="truncate font-mono text-[10.5px] text-emerald-200">
+                      {`Bearer ${profile.health_sync_token}`}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      copySyncText(
+                        `Bearer ${profile.health_sync_token}`,
+                        "token"
+                      )
+                    }
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-zinc-800 px-2 py-1 text-[10px] font-bold text-white hover:bg-zinc-700"
+                  >
+                    {copiedSyncField === "token" ? (
+                      <Check className="h-3 w-3 text-emerald-400" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                    <span>
+                      {copiedSyncField === "token" ? "Copiado" : "Copiar"}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
             <button
               type="button"
               onClick={onGoToHealthTab}
               className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3 py-1.5 text-[11px] font-bold text-zinc-950 hover:bg-sky-400"
             >
               <Activity className="h-3.5 w-3.5" />
-              <span>Abrir pestaña Salud / Apple Watch</span>
+              <span>Abrir pestaña Salud / Carga manual</span>
             </button>
           </div>
         )}
