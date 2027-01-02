@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Clock,
   Compass,
   Copy,
   Dumbbell,
@@ -18,8 +19,10 @@ import {
   Loader2,
   Lock,
   Moon,
+  RotateCcw,
   Send,
   ShieldAlert,
+  ShoppingCart,
   Sparkles,
   Trash2,
   TrendingUp,
@@ -143,6 +146,59 @@ async function compressImageToBase64(
   });
 }
 
+const SHOPPING_STORAGE_KEY = "hypro_andres_shopping_v1";
+
+const ANDRES_SHOPPING_GROUPS: Array<{
+  title: string;
+  accent: string;
+  items: Array<{ id: string; label: string; note: string }>;
+}> = [
+  {
+    title: "Proteínas base (500 g crudos / día)",
+    accent: "text-[#E6C76B]",
+    items: [
+      { id: "pechuga", label: "Pechuga de pollo milanesa", note: "Ideal para almuerzo o cenas ligeras" },
+      { id: "solomo", label: "Solomo magro (bistec)", note: "Mejor en almuerzo (1–2 pm)" },
+      { id: "cerdo", label: "Pulpa de cerdo magra", note: "Mejor en almuerzo" },
+      { id: "molida1", label: "Carne molida de primera", note: "Evitar de segunda por exceso de grasa saturada" },
+      { id: "huevos", label: "Huevos + claras (o apartar yemas)", note: "Para hacer 3 enteros + 4 claras en la mañana" },
+      { id: "cenaligera", label: "Atún / pescado blanco / yogur griego", note: "Proteína rápida de digerir para cenas 9–10 pm" },
+    ],
+  },
+  {
+    title: "Vegetales (fibra real · meta 30 g/día)",
+    accent: "text-emerald-300",
+    items: [
+      { id: "vainitas", label: "Vainitas", note: "Almuerzo y/o cena al vapor o salteadas" },
+      { id: "espinacas", label: "Espinacas frescas", note: "Salteadas con huevos AM + almuerzo/cena" },
+      { id: "otrosveg", label: "Brócoli / pepino / tomate / calabacín", note: "Para variar ensalada diaria" },
+    ],
+  },
+  {
+    title: "Carbohidratos limpios (200 g cocidos)",
+    accent: "text-sky-300",
+    items: [
+      { id: "platano", label: "Plátano maduro", note: "Plancha / horno / airfryer (potasio + fibra)" },
+      { id: "papa", label: "Papa", note: "Alta saciedad · ideal almuerzo y cena suave" },
+      { id: "arroz", label: "Arroz", note: "Alternativa para días de más volumen" },
+      { id: "avena", label: "Avena en hojuelas", note: "Pre-entreno 5:15 am (60–90 min antes) o desayuno" },
+      { id: "harina", label: "Harina de maíz (arepa)", note: "1 arepa mediana (~60–70 g) en desayuno post-entreno" },
+    ],
+  },
+  {
+    title: "Frutas y grasas buenas",
+    accent: "text-amber-300",
+    items: [
+      { id: "cambur", label: "Cambures (bananas)", note: "Pre-entreno rápido 5:45 am (digiere en 25–40 min) o pre-cardio" },
+      { id: "frutas", label: "Manzana / kiwi / piña / lechosa", note: "1–2 frutas al día (kiwi ayuda al sueño)" },
+      { id: "aguacate", label: "Aguacate", note: "¼–½ unidad en desayuno o cena" },
+      { id: "nueces", label: "Nueces o almendras", note: "10–12 unidades en merienda" },
+      { id: "aceite", label: "Aceite de oliva extra virgen", note: "Poco para cocinar + 1 cdita crudo en ensalada" },
+      { id: "queso", label: "Queso blanco fresco / paisa ligero", note: "1–2 rebanadas si haces arepa" },
+    ],
+  },
+];
+
 export function AndresLabPanel({
   profile,
   logs,
@@ -151,7 +207,15 @@ export function AndresLabPanel({
   onGoToHealthTab,
   onReloadData,
 }: AndresLabPanelProps) {
-  const [view, setView] = useState<"home" | "planner" | "auditor">("home");
+  const [view, setView] = useState<"home" | "planner" | "auditor" | "mealplan">(
+    "home"
+  );
+  const [mealPlanTab, setMealPlanTab] = useState<
+    "day" | "shopping" | "digestion"
+  >("day");
+  const [checkedShopping, setCheckedShopping] = useState<
+    Record<string, boolean>
+  >({});
   const [auditTab, setAuditTab] = useState<
     "daily" | "weekly" | "cardio" | "nutrition"
   >("daily");
@@ -168,8 +232,35 @@ export function AndresLabPanel({
   useEffect(() => {
     if (typeof window !== "undefined") {
       setSyncOrigin(window.location.origin);
+      try {
+        const raw = window.localStorage.getItem(SHOPPING_STORAGE_KEY);
+        if (raw) setCheckedShopping(JSON.parse(raw));
+      } catch {
+        // ignore storage errors
+      }
     }
   }, []);
+
+  function toggleShoppingItem(id: string) {
+    setCheckedShopping((prev) => {
+      const next = { ...prev, [id]: !prev[id] };
+      try {
+        window.localStorage.setItem(SHOPPING_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }
+
+  function resetShoppingList() {
+    setCheckedShopping({});
+    try {
+      window.localStorage.removeItem(SHOPPING_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }
 
   async function copySyncText(text: string, field: "url" | "token") {
     try {
@@ -1371,6 +1462,32 @@ export function AndresLabPanel({
               <span>Nutrición Crítica</span>
             </button>
           </div>
+
+          {/* Dedicated 1-Tap Personal Meal Plan & Supermarket Checklist Card */}
+          <button
+            type="button"
+            onClick={() => {
+              setView("mealplan");
+              setMealPlanTab("day");
+            }}
+            className="flex w-full items-center justify-between gap-3 rounded-2xl border border-emerald-400/40 bg-[#13171C] p-3.5 text-left transition hover:border-emerald-400 active:scale-[0.99]"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">
+                <ShoppingCart className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-xs sm:text-sm font-black text-[#F4F2ED]">
+                  Mi Plan de Comidas & Lista de Compras
+                </h3>
+                <p className="mt-0.5 text-[11px] text-[#A2A8B4] leading-snug">
+                  Horario 5:00 AM → 10:00 PM (avena, cambur, 500 g, vainitas,
+                  espinacas) + checklist de mercado.
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="h-4 w-4 shrink-0 text-emerald-300" />
+          </button>
 
           {/* Saved Drafts preview if any */}
           {savedPlans.length > 0 && (
@@ -2615,6 +2732,21 @@ export function AndresLabPanel({
           {/* ---------------- SUBTAB D: NUTRICIÓN CRÍTICA ---------------- */}
           {auditTab === "nutrition" && (
             <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setView("mealplan");
+                  setMealPlanTab("day");
+                }}
+                className="flex w-full items-center justify-between gap-2 rounded-2xl border border-emerald-400/40 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-bold text-emerald-200 hover:bg-emerald-500/15 transition"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <ShoppingCart className="h-4 w-4 text-emerald-300" />
+                  <span>Ver Mi Plan Diario (5am→10pm) & Lista de Compras</span>
+                </span>
+                <ChevronRight className="h-4 w-4 text-emerald-300" />
+              </button>
+
               {/* Daily Accumulator Card */}
               <div className="luxury-card rounded-3xl p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
@@ -2941,6 +3073,369 @@ export function AndresLabPanel({
                     ))}
                   </div>
                 )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ======================== PERSONAL MEAL PLAN & SUPERMARKET CHECKLIST ======================== */}
+      {view === "mealplan" && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setView("home")}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#24272E] bg-[#131519] px-3 py-1.5 text-xs font-bold text-zinc-200 hover:text-white"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Volver al Lab</span>
+            </button>
+            <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[10px] font-extrabold text-emerald-300">
+              ~2,050–2,250 kcal · 145–160 g prot
+            </span>
+          </div>
+
+          {/* Sub-tabs: Mi Día / Lista de Compras / Digestión */}
+          <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-[#24272E] bg-[#111318] p-1">
+            {(
+              [
+                { id: "day", label: "🍽 Mi Día" },
+                { id: "shopping", label: "🛒 Compras" },
+                { id: "digestion", label: "⏱ Digestión" },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setMealPlanTab(t.id)}
+                className={`rounded-xl py-2 text-[11px] font-extrabold transition ${
+                  mealPlanTab === t.id
+                    ? "bg-[#E6C76B] text-[#0B0C0E]"
+                    : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          {/* TAB 1: HORARIO COMPLETO 5:00 AM -> 10:00 PM */}
+          {mealPlanTab === "day" && (
+            <div className="space-y-2.5">
+              <div className="luxury-card rounded-3xl p-4 space-y-1.5">
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#E6C76B]">
+                  Tu Día Reestructurado · Despertar 5:00 AM · Pesas 6:30 AM
+                </p>
+                <p className="text-xs text-zinc-300 leading-relaxed">
+                  Diseñado con lo mismo que ya compras (<strong>500 g</strong>{" "}
+                  crudos, plátano maduro, papa, arroz, huevos, arepa,{" "}
+                  <strong className="text-emerald-300">vainitas</strong> y{" "}
+                  <strong className="text-emerald-300">espinacas</strong>) para
+                  bajar grasa hacia 18%, recuperar masa magra (58+ kg) y dormir{" "}
+                  <strong>7+ horas</strong>.
+                </p>
+              </div>
+
+              {/* Pre-entreno 5:15 - 5:45 AM */}
+              <div className="rounded-2xl border border-amber-400/40 bg-[#131519] p-3.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-black text-amber-300">
+                    ⚡ Pre-entreno · 5:15 – 5:45 AM
+                  </span>
+                  <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                    Antes de las 6:30 AM
+                  </span>
+                </div>
+                <ul className="space-y-1 text-xs text-zinc-200 list-disc pl-4 leading-relaxed">
+                  <li>
+                    <strong>Si eliges Avena (40–50 g con agua):</strong> tómala
+                    a las <strong>5:15 AM</strong> (digiere en{" "}
+                    <strong>60–90 min</strong> → llegas liviano y con energía a
+                    las 6:30 AM).
+                  </li>
+                  <li>
+                    <strong>Si eliges Cambur (más rápido):</strong>{" "}
+                    <strong>1 cambur grande a las 5:45–6:00 AM</strong> (digiere
+                    en solo <strong>25–40 min</strong> + potasio) + café negro +
+                    agua.
+                  </li>
+                  <li className="text-zinc-400">
+                    Evita huevos enteros o queso antes de las 6:30 AM porque la
+                    grasa tarda 2–3 h en vaciar el estómago.
+                  </li>
+                </ul>
+              </div>
+
+              {/* 1. Desayuno Post-entreno */}
+              <div className="rounded-2xl border border-[#24272E] bg-[#131519] p-3.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-black text-[#E6C76B]">
+                    1. Desayuno Post-Pesas · 8:00 – 8:30 AM
+                  </span>
+                  <span className="text-[10px] font-bold text-zinc-400">
+                    ~38–42 g prot
+                  </span>
+                </div>
+                <ul className="space-y-1 text-xs text-zinc-200 list-disc pl-4 leading-relaxed">
+                  <li>
+                    <strong>3 huevos enteros + 4 claras</strong> con{" "}
+                    <strong className="text-emerald-300">
+                      espinacas salteadas
+                    </strong>{" "}
+                    (poco aceite de oliva).
+                  </li>
+                  <li>
+                    <strong>1 arepa mediana</strong> (~60–70 g harina) con queso
+                    blanco fresco/paisa ligero o ¼ aguacate{" "}
+                    <em>(o 50–60 g de avena + fruta si no la comiste a las 5:15)</em>.
+                  </li>
+                </ul>
+              </div>
+
+              {/* 2. Almuerzo */}
+              <div className="rounded-2xl border border-[#24272E] bg-[#131519] p-3.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-black text-[#E6C76B]">
+                    2. Almuerzo · 1:00 – 2:00 PM
+                  </span>
+                  <span className="text-[10px] font-bold text-zinc-400">
+                    ~50–55 g prot
+                  </span>
+                </div>
+                <ul className="space-y-1 text-xs text-zinc-200 list-disc pl-4 leading-relaxed">
+                  <li>
+                    <strong>Primera mitad de tus 500 g crudos (250 g crudo):</strong>{" "}
+                    el <strong>mejor momento del día</strong> para{" "}
+                    <strong>solomo, pulpa de cerdo o carne molida de 1ra</strong>{" "}
+                    (o pechuga).
+                  </li>
+                  <li>
+                    <strong>200 g cocidos</strong> de{" "}
+                    <strong>plátano maduro</strong> (plancha/horno/airfryer),{" "}
+                    <strong>papa</strong> o arroz.
+                  </li>
+                  <li>
+                    <strong>Bowl generoso de vainitas y espinacas</strong> (o
+                    ensalada fresca) + 1 cdita de aceite de oliva crudo.
+                  </li>
+                </ul>
+              </div>
+
+              {/* 3. Media tarde / Pre-Cardio */}
+              <div className="rounded-2xl border border-sky-500/35 bg-[#131519] p-3.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-black text-sky-300">
+                    3. Media tarde / Pre-Cardio · 5:00 – 5:30 PM
+                  </span>
+                  <span className="text-[10px] font-bold text-sky-200">
+                    60–90 min antes
+                  </span>
+                </div>
+                <ul className="space-y-1.5 text-xs text-zinc-200 list-disc pl-4 leading-relaxed">
+                  <li>
+                    <strong className="text-emerald-300">
+                      Opción A (Mejor para tu sueño/HRV):
+                    </strong>{" "}
+                    segunda mitad de tus <strong>500 g crudos</strong> +{" "}
+                    <strong>150–200 g de papa o plátano maduro</strong>{" "}
+                    <em>(sin ensalada pesada aquí para ir ligero al cardio)</em>.
+                  </li>
+                  <li>
+                    <strong>Opción B (Merienda rápida si cenas el pollo):</strong>{" "}
+                    <strong>1 cambur o manzana</strong> +{" "}
+                    <strong>1 yogur griego natural</strong> (o 1 scoop whey) +
+                    10–12 almendras/nueces.
+                  </li>
+                </ul>
+              </div>
+
+              {/* 4. Cardio PM */}
+              <div className="rounded-2xl border border-emerald-500/35 bg-emerald-950/20 p-3 text-xs text-emerald-100 leading-relaxed">
+                <strong className="text-emerald-300">
+                  4. Cardio PM · 6:30 – 7:30 PM:
+                </strong>{" "}
+                <strong>30–40 min</strong> caminadora inclinada (6%–11% a 4.8
+                km/h) en tu <strong>Zona 2 (136–145 lpm)</strong>. Día de pierna:
+                20–25 min suaves al 5%–7%.
+              </div>
+
+              {/* 5. Cena pro-sueño */}
+              <div className="rounded-2xl border border-[#24272E] bg-[#131519] p-3.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-black text-[#E6C76B]">
+                    5. Cena Ligera · 9:00 – 9:30 PM
+                  </span>
+                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                    Dormir 10 PM → 7 h
+                  </span>
+                </div>
+                <ul className="space-y-1.5 text-xs text-zinc-200 list-disc pl-4 leading-relaxed">
+                  <li>
+                    <strong>Si usaste Opción A a media tarde:</strong> tortilla
+                    de <strong>4 claras + 1 huevo</strong> con{" "}
+                    <strong className="text-emerald-300">espinacas</strong> (o
+                    150 g de <strong>pechuga / atún / pescado blanco</strong>) +{" "}
+                    <strong className="text-emerald-300">vainitas</strong> o
+                    ensalada con ¼ aguacate + 100–120 g de papa o 1 fruta
+                    (kiwi/cambur).
+                  </li>
+                  <li>
+                    <strong>Si usaste Opción B a media tarde:</strong> segunda
+                    mitad de los 500 g, pero{" "}
+                    <strong>solo pechuga o pescado</strong> (nunca carne molida
+                    de 2da ni cerdo a las 9–10 pm) + 150 g papa/plátano +
+                    vainitas/espinacas cocidas.
+                  </li>
+                </ul>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: LISTA DE COMPRAS INTERACTIVA */}
+          {mealPlanTab === "shopping" && (
+            <div className="space-y-3">
+              {(() => {
+                const totalItems = ANDRES_SHOPPING_GROUPS.reduce(
+                  (acc, g) => acc + g.items.length,
+                  0
+                );
+                const checkedCount = ANDRES_SHOPPING_GROUPS.reduce(
+                  (acc, g) =>
+                    acc + g.items.filter((it) => checkedShopping[it.id]).length,
+                  0
+                );
+                return (
+                  <div className="flex items-center justify-between rounded-2xl border border-[#24272E] bg-[#131519] px-3.5 py-2.5 text-xs">
+                    <span className="font-bold text-zinc-200">
+                      En el carrito:{" "}
+                      <strong className="text-emerald-300 tabular-nums">
+                        {checkedCount} / {totalItems}
+                      </strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={resetShoppingList}
+                      className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[10px] font-bold text-zinc-300 hover:text-white"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>Limpiar lista</span>
+                    </button>
+                  </div>
+                );
+              })()}
+
+              {ANDRES_SHOPPING_GROUPS.map((group) => (
+                <div
+                  key={group.title}
+                  className="rounded-2xl border border-[#24272E] bg-[#131519] p-3.5 space-y-2"
+                >
+                  <h4
+                    className={`text-[11px] font-black uppercase tracking-wider ${group.accent}`}
+                  >
+                    {group.title}
+                  </h4>
+                  <div className="space-y-1.5">
+                    {group.items.map((item) => {
+                      const done = Boolean(checkedShopping[item.id]);
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => toggleShoppingItem(item.id)}
+                          className={`flex w-full items-start gap-2.5 rounded-xl border p-2.5 text-left transition ${
+                            done
+                              ? "border-emerald-500/40 bg-emerald-500/10 opacity-70"
+                              : "border-zinc-800 bg-zinc-950/70 hover:border-zinc-700"
+                          }`}
+                        >
+                          <span
+                            className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] font-black ${
+                              done
+                                ? "border-emerald-400 bg-emerald-400 text-zinc-950"
+                                : "border-zinc-600 bg-zinc-900 text-transparent"
+                            }`}
+                          >
+                            ✓
+                          </span>
+                          <div className="min-w-0">
+                            <p
+                              className={`text-xs font-bold ${
+                                done
+                                  ? "line-through text-emerald-200"
+                                  : "text-white"
+                              }`}
+                            >
+                              {item.label}
+                            </p>
+                            <p className="text-[10.5px] text-zinc-400 leading-snug">
+                              {item.note}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* TAB 3: GUÍA RÁPIDA DE DIGESTIÓN & REGLAS */}
+          {mealPlanTab === "digestion" && (
+            <div className="space-y-2.5">
+              <div className="rounded-2xl border border-[#24272E] bg-[#131519] p-3.5 space-y-2">
+                <h4 className="inline-flex items-center gap-1.5 text-xs font-black text-[#E6C76B]">
+                  <Clock className="h-4 w-4" />
+                  <span>Tiempos de digestión (Rutina 5:00 AM → 6:30 AM)</span>
+                </h4>
+                <div className="space-y-2 text-xs text-zinc-200 leading-relaxed">
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-950/80 p-2.5">
+                    <p className="font-bold text-amber-300">
+                      🍌 Cambur (banana): 25 – 40 minutos
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-zinc-300">
+                      Energía rápida + potasio. Ideal a las{" "}
+                      <strong>5:45–6:00 AM</strong> antes de entrenar pesas a
+                      las 6:30 AM, o 30–45 min antes del cardio PM.
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-950/80 p-2.5">
+                    <p className="font-bold text-sky-300">
+                      🥣 Avena (40–60 g con agua): 60 – 90 minutos
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-zinc-300">
+                      Carbohidrato complejo de liberación sostenida. Si la comes
+                      antes de entrenar, tómala a las{" "}
+                      <strong>5:15–5:20 AM</strong> (sin mucha grasa encima). Si
+                      no te da hambre tan temprano, pásala al desayuno
+                      post-entreno (8:00 AM).
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-950/80 p-2.5">
+                    <p className="font-bold text-rose-300">
+                      🥩 Carne roja / cerdo / huevos enteros: 2.5 – 4 horas
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-zinc-300">
+                      Por eso <strong>NO</strong> convienen a las 5:30 AM antes
+                      de entrenar ni a las 10:00 PM antes de dormir (mantienen
+                      tu pulso nocturno alto y cortan el sueño profundo / HRV).
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-emerald-500/35 bg-emerald-950/20 p-3.5 text-xs text-zinc-200 space-y-1.5">
+                <p className="font-black text-emerald-300">
+                  Regla de oro para levantarte a las 5:00 AM con energía:
+                </p>
+                <p className="text-[11px] leading-relaxed text-zinc-300">
+                  Para cumplir <strong>≥ 7 horas de sueño</strong> despertándote
+                  a las 5:00 AM necesitas estar dormido a más tardar a las{" "}
+                  <strong>10:00 PM</strong>. Cenar ligero a las{" "}
+                  <strong>9:00–9:15 PM</strong> (sin carnes grasosas) hace que
+                  tu FC reposo baje rápido y tu HRV suba por encima de 35–40 ms.
+                </p>
               </div>
             </div>
           )}
