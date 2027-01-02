@@ -21,6 +21,7 @@ import {
   Moon,
   RotateCcw,
   Send,
+  Shield,
   ShieldAlert,
   ShoppingCart,
   Sparkles,
@@ -43,6 +44,7 @@ import {
   type WeeklyAuditResponse,
 } from "@/lib/andresLabSchemas";
 import { computeWeeklySummary } from "@/lib/weeklySummary";
+import { AndresMobility3DPanel } from "@/components/student/AndresMobility3DPanel";
 import type {
   ExerciseCatalogItem,
   HealthMetric,
@@ -207,9 +209,9 @@ export function AndresLabPanel({
   onGoToHealthTab,
   onReloadData,
 }: AndresLabPanelProps) {
-  const [view, setView] = useState<"home" | "planner" | "auditor" | "mealplan">(
-    "home"
-  );
+  const [view, setView] = useState<
+    "home" | "planner" | "auditor" | "mealplan" | "mobility"
+  >("home");
   const [mealPlanTab, setMealPlanTab] = useState<
     "day" | "shopping" | "digestion"
   >("day");
@@ -1487,6 +1489,29 @@ export function AndresLabPanel({
               </div>
             </div>
             <ChevronRight className="h-4 w-4 shrink-0 text-emerald-300" />
+          </button>
+
+          {/* Dedicated 1-Tap 3D Mobility & Joint Care Section */}
+          <button
+            type="button"
+            onClick={() => setView("mobility")}
+            className="flex w-full items-center justify-between gap-3 rounded-2xl border border-sky-400/45 bg-[#12161E] p-3.5 text-left transition hover:border-sky-400 active:scale-[0.99]"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-300 border border-sky-400/35">
+                <Shield className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-xs sm:text-sm font-black text-[#F4F2ED]">
+                  Movilidad 3D · Cadera, Hombros y Antebrazos
+                </h3>
+                <p className="mt-0.5 text-[11px] text-[#A2A8B4] leading-snug">
+                  3 bloques con modelos 3D en vivo (90/90, World&apos;s Greatest,
+                  manguito rotador y excéntricos de antebrazo).
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="h-4 w-4 shrink-0 text-sky-300" />
           </button>
 
           {/* Saved Drafts preview if any */}
@@ -3440,6 +3465,14 @@ export function AndresLabPanel({
             </div>
           )}
         </div>
+      )}
+
+      {/* ======================== DEDICATED 3D MOBILITY & JOINT CARE SECTION ======================== */}
+      {view === "mobility" && (
+        <AndresMobility3DPanel
+          initialSex={profile.sex === "femenino" ? "female" : "male"}
+          onBack={() => setView("home")}
+        />
       )}
     </div>
   );
